@@ -98,7 +98,7 @@ private
   generic, public :: operator(+) => mvec_add_
   generic, public :: operator(-) => mvec_subtract_
   generic, public :: operator(.muls.) => mvec_muls_ ! , mvec_smul_
-  generic, public :: operator(.adds.) => mvec_adds_ ! , mvec_smul_
+  generic, public :: operator(.adds.) => mvec_adds_ ! , mvec_smulmvec_sandwich__
   generic, public :: norm => mvec_norm_
   generic, public :: inorm => mvec_inorm_
   generic, public :: normalized => mvec_normalized_
@@ -511,7 +511,7 @@ recursive function mvec_sandwich_(self, mvb) result(mvout)
 !! version: 1.0 
 !! date: 07/23/21
 !!
-!! sandwhich product of two multivectors
+!! sandwich product of two multivectors
 
 IMPLICIT NONE 
 
@@ -519,10 +519,11 @@ class(PGA3D_T), INTENT(IN)          :: self
 type(PGA3D_T), INTENT(IN)           :: mvb 
 type(PGA3D_T)                       :: mvout
 
-type(PGA3D_T)                       :: p
+type(PGA3D_T)                       :: p, q
 
-p = self
-mvout = self%mvec_mult_( mvb%mvec_mult_( p%mvec_conjugate_() ) )
+p = mvb
+q = p%mvec_conjugate_()
+mvout = q * self * p
 
 end function mvec_sandwich_
 

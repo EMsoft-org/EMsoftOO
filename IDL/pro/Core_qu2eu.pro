@@ -1,5 +1,5 @@
 ;
-; Copyright (c) 2013-2023, Marc De Graef Research Group/Carnegie Mellon University
+; Copyright (c) 2013-2025, Marc De Graef Research Group/Carnegie Mellon University
 ; All rights reserved.
 ;
 ; Redistribution and use in source and binary forms, with or without modification, are 
@@ -94,4 +94,4 @@ if (res[1] lt 0.D0) then res[1] = (res[1]+100.D0*!dpi) mod !dpi
 if (res[2] lt 0.D0) then res[2] = (res[2]+100.D0*!dpi) mod (2.D0*!dpi)
 
 return,res / !dtor
-end ;function Core_eu2qu
+end ;function Core_qu2eu

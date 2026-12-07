@@ -1,5 +1,5 @@
 ;
-; Copyright (c) 2013-2023, Marc De Graef Research Group/Carnegie Mellon University
+; Copyright (c) 2013-2025, Marc De Graef Research Group/Carnegie Mellon University
 ; All rights reserved.
 ;
 ; Redistribution and use in source and binary forms, with or without modification, are 
@@ -36,6 +36,38 @@
 ;> @brief main event handler for Efit.pro program
 ;
 ;> @date 10/13/15 MDG 1.0 first attempt at a user-friendly interface
+;> @date 12/04/26 MDG 1.1 three-pattern mode; fixed event names and name list output
+;--------------------------------------------------------------------------
+pro Efit_setij, k, which
+; event handler for the ROI grid coordinate (i,j) widgets of pattern k
+common Efit_widget_common, Efitwidget_s
+common Efit_data_common, Efitdata
+
+kstr = string(k+1,format="(I1)")
+if (which eq 'i') then begin
+  Efitdata.pati[k] = Core_WidgetEvent( Efitwidget_s.pati[k], 'Pattern '+kstr+' grid coordinate i set to ', '(I6)', /lng)
+end else begin
+  Efitdata.patj[k] = Core_WidgetEvent( Efitwidget_s.patj[k], 'Pattern '+kstr+' grid coordinate j set to ', '(I6)', /lng)
+endelse
+Efit_updatePC,/display
+if (Efitdata.npat eq 3) and (Efitdata.patloaded[0] eq 1) then Efit_showpattern
+end
+
+;--------------------------------------------------------------------------
+pro Efit_PCreport, dummy
+; print the pattern centers of all patterns in the three-pattern mode
+common Efit_data_common, Efitdata
+
+if (Efitdata.npat ne 3) then return
+Efit_storeEulers
+Core_Print,'Name list file contains the pattern center of pattern 1; pattern centers in the three-pattern fit:'
+for k=0,2 do begin
+  pc = Efit_PCshift(k, Efitdata.detxpc, Efitdata.detypc, Efitdata.detL)
+  Core_Print,'  pattern '+string(k+1,format="(I1)")+' (i,j)=('+strtrim(Efitdata.pati[k],2)+','+strtrim(Efitdata.patj[k],2)+ $
+             '): xpc, ypc, L = '+string(pc,format="(2F9.3,F11.2)")+'  Euler = '+string(Efitdata.eulers[0:2,k],format="(3F9.3)")
+endfor
+end
+
 ;--------------------------------------------------------------------------
 pro Efit_event,event
 
@@ -48,6 +80,8 @@ common EBSD_EMsoft, MCxtalname, MCmode, nsx, nsy, EkeV, Ehistmin, Ebinsize, dept
                     numEbins, numzbins, accum_e, accum_z, Masterenergyfile, npx, npy, nnE, numset, mLPNH, mLPSH, Masterxtalname, expEBSDpattern, EBSDpattern
 
 common Efitdisplaycommon, mask, maskready, expvector
+common Efit_threepattern_common, expEBSDpatterns, EBSDpatterns
+
 
 if (event.id eq Efitwidget_s.base) then begin
   Efitdata.xlocation = event.x
@@ -57,29 +91,45 @@ end else begin
   WIDGET_CONTROL, event.id, GET_UVALUE = eventval         ;find the user value
   
   CASE eventval OF
-        'EXPFILE': begin
-; ask the user to select the data file
-		Efitgetfilename,validfile,/PATTERNFILE
+        'EXPFILE1': begin
+; ask the user to select the data file for pattern 1
+		Efitgetfilename,validfile,PATTERNFILE=1
+                if (validfile eq 1) then begin
 ; start the controller widget (it if isn't already running)
-                if (XRegistered("Efit_control") EQ 0) then begin
-                  Efit_control
+                  if (XRegistered("Efit_control") EQ 0) then begin
+                    Efit_control
+                  endif
+; (re)create the display widget, since the pattern dimensions may have changed
+                  if (XRegistered("Efit_display") NE 0) then begin
+		    WIDGET_CONTROL, Efitwidget_s.displaybase, /DESTROY
+                  endif 
+                  Efit_display
+                  EBSDpattern = replicate(0.0,Efitdata.detnumsx,Efitdata.detnumsy)
+                  if (Efitdata.curpat eq 0) then expEBSDpattern = reform(expEBSDpatterns[*,*,0])
+                  maskready = 0
+                  Efit_showpattern
+                  if (XRegistered("Efit_navigator") NE 0) then begin
+		    WIDGET_CONTROL, Efitwidget_s.navigatorbase, /DESTROY
+                  endif 
+		  Efit_updatePC,/display
+		  Efit_navigator
                 endif
-; then start the actual display widget and put the experimental pattern in it...
-; better yet, we can check what the dimensions of the current drawing area are in 
-; case the new experimental pattern has different dimensions...
-                if (XRegistered("Efit_displaybase") NE 0) then begin
-		  WIDGET_CONTROL, Efitwidget_s.displaybase, /DESTROY
-                endif 
-                Efit_display
-                EBSDpattern = replicate(0.0,Efitdata.detnumsx,Efitdata.detnumsy)
-; and draw the pattern in the current display mode
-                maskready = 0
-                Efit_showpattern
-                if (XRegistered("Efit_navigatorbase") NE 0) then begin
-		  WIDGET_CONTROL, Efitwidget_s.navigatorbase, /DESTROY
-                endif 
-		Efit_updatePC,/display
-		Efit_navigator
+        endcase
+
+        'EXPFILE2': begin
+		Efitgetfilename,validfile,PATTERNFILE=2
+                if (validfile eq 1) then begin
+                  if (Efitdata.npat eq 3) then Efit_showpattern else $
+                    Core_Print,'Select three-pattern mode to use patterns 2 and 3'
+                endif
+        endcase
+
+        'EXPFILE3': begin
+		Efitgetfilename,validfile,PATTERNFILE=3
+                if (validfile eq 1) then begin
+                  if (Efitdata.npat eq 3) then Efit_showpattern else $
+                    Core_Print,'Select three-pattern mode to use patterns 2 and 3'
+                endif
         endcase
 
         'MPFILE': begin
@@ -90,12 +140,15 @@ end else begin
                   WIDGET_CONTROL, Efitwidget_s.compute, sensitive=1
                   WIDGET_CONTROL, Efitwidget_s.gofit, sensitive=1
                   WIDGET_CONTROL, Efitwidget_s.goconstrainedfit, sensitive=1
+                  WIDGET_CONTROL, Efitwidget_s.goaltfit, sensitive=1
+                  WIDGET_CONTROL, Efitwidget_s.golmfit, sensitive=1
                 endif
         endcase
 
         'COMPUTE': begin
                 EfitCalc
-                WIDGET_CONTROL, Efitwidget_s.mkjson, sensitive=1
+                WIDGET_CONTROL, Efitwidget_s.mknml5, sensitive=1
+                WIDGET_CONTROL, Efitwidget_s.mknml6, sensitive=1
         endcase
 
         'GOFIT': begin
@@ -103,7 +156,48 @@ end else begin
                   Efitdata.displayoption = 4
                   WIDGET_CONTROL, set_value=Efitdata.displayoption, Efitwidget_s.displayoption
                 endif
-                Efit_fit
+                if (Efitdata.npat eq 3) then Efit_fit3 else Efit_fit
+        endcase
+
+        'GOALTFIT': begin
+                if (Efitdata.displayoption eq 5) then begin
+                  Efitdata.displayoption = 4
+                  WIDGET_CONTROL, set_value=Efitdata.displayoption, Efitwidget_s.displayoption
+                endif
+                Efit_altfit
+        endcase
+
+        'BGWIDTH' : begin
+                Efitdata.bgwidth = Core_WidgetEvent( Efitwidget_s.bgwidth, 'Band-only background width [pixels] (0 = automatic) set to ', '(I5)', /lng) > 0L
+                WIDGET_CONTROL, SET_VALUE=string(Efitdata.bgwidth,format="(I5)"), Efitwidget_s.bgwidth
+                if (Efitdata.bgwidth eq 0) then Core_Print,'   automatic width = '+string(Efit_bgwidth(),format="(I4)")+' pixels'
+        endcase
+
+        'GOLMFIT': begin
+                if (Efitdata.displayoption eq 5) then begin
+                  Efitdata.displayoption = 4
+                  WIDGET_CONTROL, set_value=Efitdata.displayoption, Efitwidget_s.displayoption
+                endif
+                Efit_lmfit, maxiter=Efitdata.lmmaxiter, coarse=Efitdata.lmcoarse
+        endcase
+
+        'LMMAXITER' : begin
+                Efitdata.lmmaxiter = Core_WidgetEvent( Efitwidget_s.lmmaxiter, 'Joint LM fit: maximum number of iterations set to ', '(I4)', /lng) > 1L
+                WIDGET_CONTROL, SET_VALUE=string(Efitdata.lmmaxiter,format="(I4)"), Efitwidget_s.lmmaxiter
+        endcase
+
+        'LMCOARSE' : begin
+                Efitdata.lmcoarse = Core_WidgetEvent( Efitwidget_s.lmcoarse, 'Joint LM fit: number of coarse alternating cycles set to ', '(I3)', /lng) > 0L
+                WIDGET_CONTROL, SET_VALUE=string(Efitdata.lmcoarse,format="(I3)"), Efitwidget_s.lmcoarse
+        endcase
+
+        'ALTMAXCYCLES' : begin
+                Efitdata.altmaxcycles = Core_WidgetEvent( Efitwidget_s.altmaxcycles, 'Alternating fit: maximum number of cycles set to ', '(I4)', /lng) > 1L
+                WIDGET_CONTROL, SET_VALUE=string(Efitdata.altmaxcycles,format="(I4)"), Efitwidget_s.altmaxcycles
+        endcase
+
+        'ALTTOL' : begin
+                Efitdata.alttol = abs(Core_WidgetEvent( Efitwidget_s.alttol, 'Alternating fit: similarity tolerance per cycle set to ', '(E8.1)', /flt))
         endcase
 
         'GOCONSTRAINEDFIT': begin
@@ -111,10 +205,11 @@ end else begin
                   Efitdata.displayoption = 4
                   WIDGET_CONTROL, set_value=Efitdata.displayoption, Efitwidget_s.displayoption
                 endif
-                Efit_constrainedfit,'NelderMead'
+                if (Efitdata.npat eq 3) then Efit_fit3,/constrained else Efit_constrainedfit,'NelderMead'
         endcase
 
  	'QUIT': begin
+		Efit_storeEulers
 		Efitwritepreferences
 ; do a general cleanup of potentially open widgets
                 if (XRegistered("Efit_control") NE 0) then begin
@@ -147,96 +242,137 @@ end else begin
                 Efit_showpattern
         endcase
 
-        'MKJSON' : begin
-; here we first make a structure that has all the f90 namelist entries in it, and then we 
-; use implied print into a json file...
- 		Efitgetfilename,validfile,/JSONFILE
- 		Efitgetfilename,validfile,/EULERFILE
-; some of the string variables need to have the correct path inserted, since files in EMsoft have relative 
-; pathnames with respect to fitdata.EMdatapathname; give a warning if the path is not found in the absolute path 
-                eulerconvention = ['tsl', 'hkl']
-                maskpattern = ['n','y']
+        'MKNML5' : begin
+; write an EMsoft 5.2 EMEBSDDI.nml name list file with name efit_EMEBSDDI.nml
+                openw,1,Efitdata.pathname+'/efit_EMEBSDDI.nml'
+                printf,1,'&EBSDIndexingdata'
+                printf,1,'indexingmode = ''dynamic'','
+                printf,1,'similaritymetric = ''ndp'','
+                printf,1,'notify = ''off'','
+                printf,1,'ipf_wd = 100,'
+                printf,1,'ipf_ht = 100,'
+                printf,1,'ROI = 0 0 0 0,'
+                printf,1,'stepx = 1.0,'
+                printf,1,'stepy = 1.0,'
+                printf,1,'nnk = 50,'
+                printf,1,'nosm = 20,'
+                printf,1,'nism = 5,'
+                printf,1,'isangle = 1.5,'
+                printf,1,'maskfile = ''undefined'','
+                printf,1,'maskpattern = ''n'','
+                printf,1,'maskradius = 240,'
+                printf,1,'hipassw = 0.05,'
+                printf,1,'nregions = 10,'
+                printf,1,'exptnumsx = '+string(efitdata.detnumsx,format="(I5)")+','
+                printf,1,'exptnumsy = '+string(efitdata.detnumsy,format="(I5)")+','
+                printf,1,'binning = 1, '
+                printf,1,'numsx = '+string(efitdata.detnumsx,format="(I5)")+','
+                printf,1,'numsy = '+string(efitdata.detnumsy,format="(I5)")+','
+                printf,1,'ncubochoric = 100,'
+                printf,1,'thetac = '+string(efitdata.dettheta,format="(F5.1)")+','
+                printf,1,'omega = '+string(efitdata.detomega,format="(F5.1)")+','
+                printf,1,'L = '+string(efitdata.detL,format="(F12.5)")+','
+                printf,1,'delta = '+string(efitdata.detdelta,format="(F12.5)")+','
+                printf,1,'xpc = '+string(efitdata.detxpc,format="(F12.5)")+','
+                printf,1,'ypc = '+string(efitdata.detypc,format="(F12.5)")+','
+                printf,1,'energymin = '+string(EkeV - float(numebins-1)*ebinsize,format="(F12.5)")+','
+                printf,1,'energymax = '+string(EkeV,format="(F12.5)")+','
+                printf,1,'beamcurrent = '+string(efitdata.detbeamcurrent,format="(F12.5)")+','
+                printf,1,'dwelltime = '+string(efitdata.detdwelltime,format="(F12.5)")+','
+                printf,1,'scalingmode = ''gam'','
+                printf,1,'gammavalue = '+string(efitdata.detgamma,format="(F12.5)")+','
+                printf,1,'exptfile = ''undefined'','
+                printf,1,'inputtype = ''binary'','
+                printf,1,'hdfstrings = '''' '''' '''' '''' '''' '''' '''' '''' '''' '''' ,'
+                printf,1,'tmpfile = ''EMEBSDdict_tmp.data'','
+                printf,1,'keeptmpfile = ''n'','
+                printf,1,'usetmpfile = ''n'','
+                printf,1,'datafile = ''undefined'','
+                printf,1,'ctffile = ''undefined'','
+                printf,1,'angfile = ''undefined'','
+                printf,1,'eulerfile = ''undefined'','
+                printf,1,'dictfile = ''undefined'','
+                printf,1,'masterfile = '''+strtrim(Efitdata.mpfilename)+''','
+                printf,1,'refinementnmlfile = ''undefined'','
+                printf,1,'numdictsingle = 1024,'
+                printf,1,'numexptsingle = 1024,'
+                printf,1,'nthreads = 1,'
+                printf,1,'platid = 1,'
+                printf,1,'devid = 1,'
+                printf,1,'multidevid = 0 0 0 0 0 0 0 0,'
+                printf,1,'usenumd = 0,'
+                printf,1,'/'
+                close,1
+                core_print,'fit data stored in EMsoft 5.2 name list file efit_EMEBSDDI.nml'
+                Efit_PCreport
+        endcase
 
-; remove the EMdatapathname portion of the euler angle file path
-                z=strsplit(Efitdata.EMdatapathname,'/',/extract)
-                sz = size(z,/dimensions)
-                last = z[sz[0]-1]
-                z2 = strsplit(Efitdata.eulerpathname,last,/regex,/ex)
-                sz = size(z2,/dimensions)
-                if (sz[0] ne 2) then begin
-                  message = ['EMdatapathname does not appear to be a part of the Euler angle file name', $
-                             'In the EMsoft package, all file names must be relative to '+Efitdata.EMdatapathname+'.', $
-                             'The file will be created at the requested location with the requested name,', $
-                             'but the EMsoft package will not be able to find it.  Please move the Euler angle file', $
-                             'to a location inside the accessible path, and update the corresponding json file to reflect this path']
-                  result = DIALOG_MESSAGE(message, DIALOG_PARENT=Efitwidget_s.base)
-                  eulerpath = Efitdata.eulerpathname+'/'+Efitdata.eulerfilename
-                end else begin
-                  z3 = z2[sz[0]-1]
-                  eulerpath = strmid(z3,1)+'/'+Efitdata.eulerfilename
-                endelse
-
-; and do the same for the masterpattern and energy files
-                z2 = strsplit(Efitdata.pathname,last,/regex,/ex)
-                sz = size(z2,/dimensions)
-                if (sz[0] ne 2) then begin
-                  message = ['EMdatapathname does not appear to be a part of the master pattern file name', $
-                             'In the EMsoft package, all file names must be relative to '+Efitdata.EMdatapathname+'.', $
-                             'The file will be created at the requested location with the requested name,', $
-                             'but the EMsoft package will not be able to find it.  Please make sure that the master file', $
-                             'is located inside the accessible path, and update the corresponding json file to reflect this path']
-                  result = DIALOG_MESSAGE(message, DIALOG_PARENT=Efitwidget_s.base)
-                  masterpath = Efitdata.pathname+'/'+Efitdata.mpfilename
-                end else begin
-                  z3 = z2[sz[0]-1]
-                  masterpath = strmid(z3,1)+'/'+Efitdata.mpfilename
-                endelse
-
-; define the SEMdata structure that will be written to the JSON file
-                SEMdata = {ebsddatastructure, $
-                        L : Efitdata.detL, $ 
-                        thetac : Efitdata.dettheta, $ 
-                        delta : Efitdata.detdelta, $
-                        numsx : Efitdata.detnumsx, $ 
-                        numsy : Efitdata.detnumsy, $ 
-                        energymin : EkeV - float(numEbins-1)*Ebinsize, $
-                        energymax : EkeV, $ 
-                        energyaverage : 0, $ 
-                        xpc : Efitdata.detxpc, $
-                        ypc : Efitdata.detypc, $
-                        omega : Efitdata.detomega, $ 
-                        anglefile : eulerpath, $ 
-                        eulerconvention : eulerconvention[Efitdata.EulerConvention], $ 
-                        masterfile : masterpath, $ 
-                        energyfile : Efitdata.energyfilename, $ 
-                        datafile : "undefined", $ 
-                        beamcurrent : Efitdata.detbeamcurrent, $ 
-                        dwelltime : Efitdata.detdwelltime, $ 
-                        binning : 2^Efitdata.detbinning, $ 
-                        scalingmode : 'not', $ 
-                        gammavalue : Efitdata.detgamma, $ 
-                        outputformat : 'bin', $ 
-                        maskpattern : maskpattern[Efitdata.showcircularmask], $
-                        nthreads : 1, $
-                        spatialaverage : 'n' $ 
-                }
-; embed it into a new structure
-                jsonstruct = {SEMdata: SEMdata}
-
-; and write this to a file using implied_print formatting
-                 openw,1,Efitdata.jsonpathname+'/'+Efitdata.jsonfilename
-                 printf,1,jsonstruct,/implied_print
-                 close,1
-                 Core_Print,'Structure saved to '+Efitdata.jsonfilename+'.json file'
-
-; next, create the euler angle file
-; in a future version, we will also include the pattern center coordinates in this file...
-                 openw,1,Efitdata.eulerpathname+'/'+Efitdata.eulerfilename
-                 printf,1,'eu'
-                 printf,1,'1'
-                 printf,1,Efitdata.detphi1,', ',Efitdata.detphi,', ',Efitdata.detphi2
-                 close,1
-                 Core_Print,'Euler angles saved to '+Efitdata.eulerfilename+'.txt file'
+        'MKNML6' : begin
+; write an EMsoftOO 6.0 EMDI.nml name list file with name efit_EMDI.nml
+                openw,1,Efitdata.pathname+'/efit_EMDI.nml'
+                printf,1,'&DIdata'
+                printf,1,'indexingmode = ''dynamic'','
+                printf,1,'similaritymetric = ''ndp'','
+                printf,1,'notify = ''off'','
+                printf,1,'ipf_wd = 100,'
+                printf,1,'ipf_ht = 100,'
+                printf,1,'ROI = 0 0 0 0,'
+                printf,1,'stepx = 1.0,'
+                printf,1,'stepy = 1.0,'
+                printf,1,'nnk = 50,'
+                printf,1,'nosm = 20,'
+                printf,1,'nism = 5,'
+                printf,1,'isangle = 1.5,'
+                printf,1,'maskfile = ''undefined'','
+                printf,1,'maskpattern = ''n'','
+                printf,1,'maskradius = 240,'
+                printf,1,'hipassw = 0.05,'
+                printf,1,'nregions = 10,'
+                printf,1,'exptnumsx = '+string(efitdata.detnumsx,format="(I5)")+','
+                printf,1,'exptnumsy = '+string(efitdata.detnumsy,format="(I5)")+','
+                printf,1,'binning = 1, '
+                printf,1,'numsx = '+string(efitdata.detnumsx,format="(I5)")+','
+                printf,1,'numsy = '+string(efitdata.detnumsy,format="(I5)")+','
+                printf,1,'doNLPAR = .FALSE.,'
+                printf,1,'sw = 3,'
+                printf,1,'lambda = 0.375,'
+                printf,1,'ncubochoric = 100,'
+                printf,1,'thetac = '+string(efitdata.dettheta,format="(F5.1)")+','
+                printf,1,'omega = '+string(efitdata.detomega,format="(F5.1)")+','
+                printf,1,'L = '+string(efitdata.detL,format="(F12.5)")+','
+                printf,1,'delta = '+string(efitdata.detdelta,format="(F12.5)")+','
+                printf,1,'xpc = '+string(efitdata.detxpc,format="(F12.5)")+','
+                printf,1,'ypc = '+string(efitdata.detypc,format="(F12.5)")+','
+                printf,1,'energymin = '+string(EkeV - float(numebins-1)*ebinsize,format="(F12.5)")+','
+                printf,1,'energymax = '+string(EkeV,format="(F12.5)")+','
+                printf,1,'beamcurrent = '+string(efitdata.detbeamcurrent,format="(F12.5)")+','
+                printf,1,'dwelltime = '+string(efitdata.detdwelltime,format="(F12.5)")+','
+                printf,1,'scalingmode = ''gam'','
+                printf,1,'gammavalue = '+string(efitdata.detgamma,format="(F12.5)")+','
+                printf,1,'exptfile = ''undefined'','
+                printf,1,'inputtype = ''binary'','
+                printf,1,'hdfstrings = '''' '''' '''' '''' '''' '''' '''' '''' '''' '''' ,'
+                printf,1,'tmpfile = ''EMEBSDdict_tmp.data'','
+                printf,1,'keeptmpfile = ''n'','
+                printf,1,'usetmpfile = ''n'','
+                printf,1,'datafile = ''undefined'','
+                printf,1,'ctffile = ''undefined'','
+                printf,1,'angfile = ''undefined'','
+                printf,1,'eulerfile = ''undefined'','
+                printf,1,'dictfile = ''undefined'','
+                printf,1,'masterfile = '''+strtrim(Efitdata.mpfilename)+''','
+                printf,1,'refinementnmlfile = ''undefined'','
+                printf,1,'numdictsingle = 1024,'
+                printf,1,'numexptsingle = 1024,'
+                printf,1,'nthreads = 1,'
+                printf,1,'platid = 1,'
+                printf,1,'devid = 1,'
+                printf,1,'multidevid = 0 0 0 0 0 0 0 0,'
+                printf,1,'usenumd = 0,'
+                printf,1,'/'
+                close,1
+                Core_print,'fit data stored in EMsoftOO 6.0 name list file efit_EMDI.nml'
+                Efit_PCreport
         endcase
 
 ; next are the non-refinable parameter widgets
@@ -244,16 +380,41 @@ end else begin
                 Efitdata.dettheta = Core_WidgetEvent( Efitwidget_s.dettheta,  'Detector tilt angle set to [degree] ', '(F9.2)', /flt)
                 EfitCalc
 	endcase
+        'DETNUMSX' : begin
+; the pattern dimensions are determined by the experimental pattern and cannot be edited
+                WIDGET_CONTROL, set_value=string(Efitdata.detnumsx,format="(I4)"), Efitwidget_s.detnumsx
+                Core_Print,'The pattern dimensions are set by the experimental pattern file'
+	endcase
+        'DETNUMSY' : begin
+                WIDGET_CONTROL, set_value=string(Efitdata.detnumsy,format="(I4)"), Efitwidget_s.detnumsy
+                Core_Print,'The pattern dimensions are set by the experimental pattern file'
+	endcase
+        'PATI1' : Efit_setij, 0, 'i'
+        'PATI2' : Efit_setij, 1, 'i'
+        'PATI3' : Efit_setij, 2, 'i'
+        'PATJ1' : Efit_setij, 0, 'j'
+        'PATJ2' : Efit_setij, 1, 'j'
+        'PATJ3' : Efit_setij, 2, 'j'
+        'SCANSTEPX' : begin
+                Efitdata.scanstepx = Core_WidgetEvent( Efitwidget_s.scanstepx,  'Scan step size along i set to [micron] ', '(F8.3)', /flt)
+                Efit_updatePC,/display
+                if (Efitdata.npat eq 3) then Efit_showpattern
+	endcase
+        'SCANSTEPY' : begin
+                Efitdata.scanstepy = Core_WidgetEvent( Efitwidget_s.scanstepy,  'Scan step size along j set to [micron] ', '(F8.3)', /flt)
+                Efit_updatePC,/display
+                if (Efitdata.npat eq 3) then Efit_showpattern
+	endcase
         'DETDELTA' : begin
                 Efitdata.detdelta = Core_WidgetEvent( Efitwidget_s.detdelta,  'Scintillator pixel size set to [micron] ', '(F9.2)', /flt)
 		Efit_updatePC,/display
                 EfitCalc
 	endcase
-        'BEAMCURRENT' : begin
+        'DETBEAMCURRENT' : begin
                 Efitdata.detbeamcurrent = Core_WidgetEvent( Efitwidget_s.detbeamcurrent,  'Beam current set to [nA] ', '(F9.2)', /flt)
                 EfitCalc
 	endcase
-        'DWELLTIME' : begin
+        'DETDWELLTIME' : begin
                 Efitdata.detdwelltime = Core_WidgetEvent( Efitwidget_s.detdwelltime,  'Dwell time set to [mu s] ', '(F9.2)', /flt)
                 EfitCalc
 	endcase
@@ -273,15 +434,15 @@ end else begin
 ; we need to update the Euler angles to undo this shift in terms of a rotation, so that
 ; the pattern itself stays roughly stationary
                 Efit_updateEulers, newx, Efitdata.detypc
-		Efit_updatePC,/display
+                Efit_updatePC,/display
 	endcase
         'DETYPC' : begin
-                newy = Core_WidgetEvent( Efitwidget_s.fitValue[3],  'Pattern center y set to [pixels] ', '(F9.2)', /flt)
+               newy = Core_WidgetEvent( Efitwidget_s.fitValue[3],  'Pattern center y set to [pixels] ', '(F9.2)', /flt)
                 Efitdata.detypc = newy
 ; we need to update the Euler angles to undo this shift in terms of a rotation, so that
 ; the pattern itself stays roughly stationary
                 Efit_updateEulers, Efitdata.detxpc, newy
-		Efit_updatePC,/display
+                Efit_updatePC,/display
 	endcase
         'DETGAMMA' : begin
                 Efitdata.detgamma = Core_WidgetEvent( Efitwidget_s.fitValue[4],  'Intensity gammma value set to ', '(F9.2)', /flt)
@@ -315,30 +476,39 @@ end else begin
 ;fitStepLabel = ['DETsL','DETsOMEGA','DETsXPC','DETsYPC','DETsGAMMA','DETsphi1','DETsphi','DETsphi2','DETstheta']
         'DETsL' : begin
                 Efitdata.detsL = Core_WidgetEvent( Efitwidget_s.fitStep[0],  'Scintillator distance step size set to [micron] ', '(F9.2)', /flt)
+                fitStep[0] = Efitdata.detsL
 	endcase
         'DETsOMEGA' : begin
                 Efitdata.detsomega = Core_WidgetEvent( Efitwidget_s.fitStep[1],  'Sample omega angle step size set to [degrees] ', '(F9.2)', /flt)
+                fitStep[1] = Efitdata.detsomega
 	endcase
         'DETsXPC' : begin
                 Efitdata.detsxpc = Core_WidgetEvent( Efitwidget_s.fitStep[2],  'Pattern center x step size set to [pixels] ', '(F9.2)', /flt)
+                fitStep[2] = Efitdata.detsxpc
 	endcase
         'DETsYPC' : begin
                 Efitdata.detsypc = Core_WidgetEvent( Efitwidget_s.fitStep[3],  'Pattern center y step size set to [pixels] ', '(F9.2)', /flt)
+                fitStep[3] = Efitdata.detsypc
 	endcase
         'DETsGAMMA' : begin
                 Efitdata.detsgamma = Core_WidgetEvent( Efitwidget_s.fitStep[4],  'Intensity gammma step size value set to ', '(F9.2)', /flt)
+                fitStep[4] = Efitdata.detsgamma
 	endcase
         'DETsphi1' : begin
                 Efitdata.detsphi1 = Core_WidgetEvent( Efitwidget_s.fitStep[5],  'Euler phi1 angle step size set to [degrees] ', '(F9.2)', /flt)
+                fitStep[5] = Efitdata.detsphi1
 	endcase
         'DETsphi' : begin
                 Efitdata.detsphi = Core_WidgetEvent( Efitwidget_s.fitStep[6],  'Euler Phi angle step size set to [degrees] ', '(F9.2)', /flt)
+                fitStep[6] = Efitdata.detsphi
 	endcase
         'DETsphi2' : begin
                 Efitdata.detsphi2 = Core_WidgetEvent( Efitwidget_s.fitStep[7],  'Euler phi2 angle step size set to [degrees] ', '(F9.2)', /flt)
+                fitStep[7] = Efitdata.detsphi2
 	endcase
         'DETstheta' : begin
                 Efitdata.detstheta = Core_WidgetEvent( Efitwidget_s.fitStep[8],  'Detector tilt angle step size set to [degrees] ', '(F9.2)', /flt)
+                fitStep[8] = Efitdata.detstheta
 	endcase
 
 ;fitOnOffLabel = ['DEToL','DEToOMEGA','DEToXPC','DEToYPC','DEToGAMMA','DETophi1','DETophi','DETophi2','DETotheta']

@@ -1,5 +1,5 @@
 ;
-; Copyright (c) 2013-2023, Marc De Graef Research Group/Carnegie Mellon University
+; Copyright (c) 2013-2025, Marc De Graef Research Group/Carnegie Mellon University
 ; All rights reserved.
 ;
 ; Redistribution and use in source and binary forms, with or without modification, are 
@@ -43,6 +43,7 @@
 ;> @date 10/17/15 MDG 1.2 removed array computations; moved to callable f90 code in EMdymod.f90
 ;> @date 10/24/16 MDG 1.3 modified for new HDF5 file organization
 ;> @date 01/20/17 MDG 1.4 added support for TKD input files
+;> @date 07/19/24 MDG 1.5 correction of HDF5 dataset names for TKD input
 ;--------------------------------------------------------------------------
 pro Efitinit,dummy
 
@@ -146,14 +147,19 @@ depthstep = H5D_READ(dset_id)
 depthstep = depthstep[0]
 H5D_close,dset_id
 
-;dset_id = H5D_OPEN(group2_id,'sig')
-;MCsig = H5D_READ(dset_id)
-;MCsig = MCsig[0]
-;Efitdata.detMCsig = MCsig
-;H5D_close,dset_id
+; EMsoftOO 6.0 TKD files have sigstart, sigend and sigstep instead of sig
+signame = 'sigstart'
+for i=0,H5G_GET_NMEMBERS(group1_id,MCCLNameLists[mpfiletype])-1 do begin
+  if (H5G_GET_MEMBER_NAME(group1_id,MCCLNameLists[mpfiletype],i) eq 'sig') then signame = 'sig'
+endfor
+dset_id = H5D_OPEN(group2_id,signame)
+MCsig = H5D_READ(dset_id)
+MCsig = MCsig[0]
+Efitdata.detMCsig = MCsig
+H5D_close,dset_id
 
-; temporary fix for TKD files
-Efitdata.detMCsig = -15.0
+; temporary fix .. 
+;Efitdata.detMCsig = -15.0
 
 dset_id = H5D_OPEN(group2_id,'omega')
 MComega = H5D_READ(dset_id)

@@ -27,8 +27,8 @@ use mod_IPF
 ! use mod_HallSG
 ! use mod_math
 ! use mod_platformsupport
-! use mod_PGA3D
-! use mod_PGA3Dsupport
+use mod_PGA3D
+use mod_PGA3Dsupport
 ! use mod_axonometry
 ! use mod_postscript
 
@@ -37,25 +37,27 @@ use, intrinsic :: iso_fortran_env, only: real64
 
 IMPLICIT NONE 
 
-! type(PGA3D_T)             :: mv_plane, mv_line, mv, pt, mv_pp
-! real(kind=dbl)            :: L, a, b, c, d, alpha, x,y,z, ord, sa, ca
+type(PGA3D_T)             :: mv_plane, mv_line, mv, pt, mv_pp, mv_e0, mv_T, rotor1, mv_e0123, mv_sampleplane, rotor2, &
+                             mv_samplenormal, fullrotor, mv_detectornormal, Prect, du, dv, BB, mv_u, mv_v, mv_w
+real(kind=dbl)            :: L, a, b, c, d, alpha, x,y,z, ord, st, ct, MM(4,4), Q(4,4), Qtilt(4,4), xyz(4), thetac, sigma, &
+                             ux, uy, uz, wx, wy, wz, pdotu, pdotw
 
 ! type(axonometry_T)          :: AXO 
 ! type(Postscript_T)          :: PS 
-type(EMsoft_T)              :: EMsoft
-type(QuaternionArray_T)     :: qAR, sym
-type(IPF_T)                 :: IPF
-type(IPFmap_T)              :: IPFmap
+! type(EMsoft_T)              :: EMsoft
+! type(QuaternionArray_T)     :: qAR, sym
+! type(IPF_T)                 :: IPF
+! type(IPFmap_T)              :: IPFmap
 
-real(kind=real64)           :: h_in(3), h_out(3)
-type(q_T)                   :: q
-type(e_T)                   :: eu
-type(Quaternion_T)          :: qu
+! real(kind=real64)           :: h_in(3), h_out(3)
+! type(q_T)                   :: q
+! type(e_T)                   :: eu
+! type(Quaternion_T)          :: qu
 
-integer(kind=irg)           :: offsets(3,12), pgnum, Nexp, Pm 
+! integer(kind=irg)           :: offsets(3,12), pgnum, Nexp, Pm 
 integer(kind=irg)           :: nx, ny, i, j , k
-real(kind=dbl)              :: delta 
-integer(kind=ish)           :: RGB(3)
+! real(kind=dbl)              :: delta 
+! integer(kind=ish)           :: RGB(3)
 
 ! type(DirStat_T)             :: DSvmf, DSwat
 
@@ -140,87 +142,87 @@ real(kind=sgl)      :: bin2
 real(kind=sgl),allocatable :: imageexpt(:), pattern(:,:), binned(:,:), binned1D(:)
 
 
-exptnumsx = 4
-exptnumsy = 8
-bin = 2
-bin2 = 1.0/real(bin)**2
-numsx = exptnumsx/bin 
-numsy = exptnumsy/bin 
+! exptnumsx = 4
+! exptnumsy = 8
+! bin = 2
+! bin2 = 1.0/real(bin)**2
+! numsx = exptnumsx/bin 
+! numsy = exptnumsy/bin 
 
-allocate(imageexpt(exptnumsx*exptnumsy), pattern(exptnumsx, exptnumsy), binned(numsx, numsy), &
-          binned1D(numsx * numsy) )
+! allocate(imageexpt(exptnumsx*exptnumsy), pattern(exptnumsx, exptnumsy), binned(numsx, numsy), &
+!           binned1D(numsx * numsy) )
 
-do i=1, exptnumsx*exptnumsy
-    imageexpt(i) = real(i)
-end do
+! do i=1, exptnumsx*exptnumsy
+!     imageexpt(i) = real(i)
+! end do
 
-    pattern = reshape( imageexpt, [exptnumsx, exptnumsy])
-    do bj = 1, numsy
-        start_j = (bj - 1) * bin + 1
-        end_j   = bj * bin
+!     pattern = reshape( imageexpt, [exptnumsx, exptnumsy])
+!     do bj = 1, numsy
+!         start_j = (bj - 1) * bin + 1
+!         end_j   = bj * bin
         
-        do bi = 1, numsx
-            start_i = (bi - 1) * bin + 1
-            end_i   = bi * bin
+!         do bi = 1, numsx
+!             start_i = (bi - 1) * bin + 1
+!             end_i   = bi * bin
             
-            ! Slice a contiguous sub-matrix and compute its average
-            binned(bi, bj) = sum(pattern(start_i:end_i, start_j:end_j)) * bin2
-        end do
-    end do
+!             ! Slice a contiguous sub-matrix and compute its average
+!             binned(bi, bj) = sum(pattern(start_i:end_i, start_j:end_j)) * bin2
+!         end do
+!     end do
 
-! and turn binned into a 1D array to write it to the output file
-    binned1D = reshape( binned, [numsx * numsy])
+! ! and turn binned into a 1D array to write it to the output file
+!     binned1D = reshape( binned, [numsx * numsy])
 
-do i=1,exptnumsy
-    write(*,*) pattern(1:exptnumsx,i)
-end do 
-write (*,*) ' '
-do i=1,numsy
-    write(*,*) binned(1:numsx,i)
-end do
-write (*,*) binned1D
+! do i=1,exptnumsy
+!     write(*,*) pattern(1:exptnumsx,i)
+! end do 
+! write (*,*) ' '
+! do i=1,numsy
+!     write(*,*) binned(1:numsx,i)
+! end do
+! write (*,*) binned1D
 
-stop
+! stop
 
-call setRotationPrecision( 'd' )
+! call setRotationPrecision( 'd' )
 
-eu = e_T( edinp = (/ 5.51503D0, 0.79857D0, 1.02226D0 /) )
-call eu%e_print(' test ')
+! eu = e_T( edinp = (/ 5.51503D0, 0.79857D0, 1.02226D0 /) )
+! call eu%e_print(' test ')
 
-pgnum = 19
-Nexp = 1
+! pgnum = 19
+! Nexp = 1
 
-IPF = IPF_T()
-call IPF%set_pgnum( pgnum )
-qAR = QuaternionArray_T( Nexp, s = 'd')
-q = eu%eq()
-qu = quaternion_T( qd = q%q_copyd() )
-call qAR%insertQuatinArray( 1, qu )
+! IPF = IPF_T()
+! call IPF%set_pgnum( pgnum )
+! qAR = QuaternionArray_T( Nexp, s = 'd')
+! q = eu%eq()
+! qu = quaternion_T( qd = q%q_copyd() )
+! call qAR%insertQuatinArray( 1, qu )
 
-! create the IPFmap class, set the parameters, and generate the IPF map 
-IPFmap = IPFmap_T()
-call IPFmap%set_ipf_LaueClass(PGLaueinv(pgnum))
-nx = 1
-ny = 1
-call IPFmap%set_ipf_wd(nx)
-call IPFmap%set_ipf_ht(ny)
-call IPFmap%set_ipf_mode('TSL')
-call IPFmap%set_ipf_nthreads(1)
+! ! create the IPFmap class, set the parameters, and generate the IPF map 
+! IPFmap = IPFmap_T()
+! call IPFmap%set_ipf_LaueClass(PGLaueinv(pgnum))
+! nx = 1
+! ny = 1
+! call IPFmap%set_ipf_wd(nx)
+! call IPFmap%set_ipf_ht(ny)
+! call IPFmap%set_ipf_mode('TSL')
+! call IPFmap%set_ipf_nthreads(1)
 
-call qAR%QSym_Init(pgnum, sym)
-Pm = sym%getQnumber()
+! call qAR%QSym_Init(pgnum, sym)
+! Pm = sym%getQnumber()
 
-write (*,*) ' Number of operators : ', Pm
-call sym%quat_print()
+! write (*,*) ' Number of operators : ', Pm
+! call sym%quat_print()
 
-RGB = IPFmap%get_ipf_RGB( (/ 1.D0, 0.D0, 0.D0 /), qu, sym, Pm)
-write (*,*) ' X color triplet : ', RGB
+! RGB = IPFmap%get_ipf_RGB( (/ 1.D0, 0.D0, 0.D0 /), qu, sym, Pm)
+! write (*,*) ' X color triplet : ', RGB
 
-RGB = IPFmap%get_ipf_RGB( (/ 0.D0, 1.D0, 0.D0 /), qu, sym, Pm)
-write (*,*) ' Y color triplet : ', RGB
+! RGB = IPFmap%get_ipf_RGB( (/ 0.D0, 1.D0, 0.D0 /), qu, sym, Pm)
+! write (*,*) ' Y color triplet : ', RGB
 
-RGB = IPFmap%get_ipf_RGB( (/ 0.D0, 0.D0, 1.D0 /), qu, sym, Pm)
-write (*,*) ' Z color triplet : ', RGB
+! RGB = IPFmap%get_ipf_RGB( (/ 0.D0, 0.D0, 1.D0 /), qu, sym, Pm)
+! write (*,*) ' Z color triplet : ', RGB
 
 
 
@@ -623,22 +625,225 @@ write (*,*) ' Z color triplet : ', RGB
 
 
 
+L = 1000.D0 ! 1000.D0 
+thetac = 0.D0
+sigma = 70.D0
+ct = cos(thetac*dtor)
+st = sin(thetac*dtor)
+a = 0.D0 
+b = ct
+c = st
+d = L
+
+call PGA3D_initialize()
+
+! test moving a line through two points to the origin
+mv_line = point(-10.D0,10.D0,0.D0).vee.point(+10D0,10.D0,0.D0)
+call mv_line%log( ' original line ')
+mv_line = (mv_line.inner.point(0.D0,0.D0,0.D0))*point(0.D0,0.D0,0.D0)
+call mv_line%log( ' translated line ')
+
+mv = point(0.D0,0.D0,0.D0).vee.point(1.D0,1.D0,1.D0)
+call mv%log( ' distance ' )
+write (*,*) ' norm = ', mv%norm()
+
+mv_plane = plane(a,b,c,d)
+mv_plane = mv_plane%normalized()
+call mv_plane%log(' Detector plane multivector ')
+
+do i=1,5
+    mv_pp = point(0.D0,-200.D0 + 100.D0*i ,0.D0)
+    mv_pp = mv_pp%normalized()
+    ! mv_pp = (mv_plane * mv_pp).inner.E0123
+    mv_pp = (mv_plane.vee.mv_pp)
+    call mv_pp%log( ' distance multivector : ' )
+    d = mv_pp%norm()
+    write (*,*) ' distance from origin to plane = ', d
+end do
+d = L
+mv_pp = point(1.D0, 1.D0, 1.D0, ideal=.TRUE.)
+call mv_pp%log(' ideal point : ')
+mv_line = mv_pp.vee.point(0.D0,0.D0,0.D0) ! .vee.mv_pp 
+call mv_line%log(' line from origin ')
+pt = (mv_line.wedge.plane(a,b,c,d))
+pt = pt%normalized()
+call pt%log(' intersection point ')
+stop
+
+mv_e0 = PGA3D_T( 1.D0, 1 )
+mv_e0123 = PGA3D_T(1.D0, 15)
+call mv_e0%log(' e0 : ')
+call mv_e0123%log(' e0123 : ')
+
+mv_detectornormal = mv_e0 * mv_plane
+call mv_detectornormal%log(' plane normal ')
+
+! mv_sampleplane = plane(a,-sin(sigma*dtor),cos(sigma*dtor),0.D0)
+mv_sampleplane = plane(0.D0,0.D0,1.D0,0.D0) ! in the sample reference frame
+mv_sampleplane = mv_sampleplane%normalized()
+call mv_sampleplane%log(' Sample plane multivector ')
+mv_samplenormal = mv_e0 * mv_sampleplane
+call mv_samplenormal%log(' sample plane normal ')
+
+mv_line = line(1.D0,0.D0,0.D0)
+rotor1 = rotor(sigma*dtor, mv_line)
+mv_line = line(0.D0,0.D0,1.D0)
+rotor2 = rotor(-cPi*0.5D0 , mv_line)
+call rotor1%log(' rotor 1 components ')
+call rotor2%log(' rotor 2 components ')
+fullrotor = rotor2 * rotor1
+call fullrotor%log(' combined rotor ')
+
+write (*,*) ' ----> TRY A POINT FIRST '
+pt = point(1.D0,0.D0,0.D0).sandwich.fullrotor
+call pt%log(' rotated point (1,0,0) ')
+
+write (*,*) ' [100] in sample coordinates '
+pt = line(1.D0,0.D0,0.D0).sandwich.fullrotor
+call pt%log(' rotated [100] ')
+
+write (*,*) ' [010] in sample coordinates '
+pt = line(0.D0,1.D0,0.D0).sandwich.fullrotor
+call pt%log(' rotated [010] ')
+
+write (*,*) ' [001] in sample coordinates '
+pt = line(0.D0,0.D0,1.D0).sandwich.fullrotor
+call pt%log(' rotated [001] ')
+
+write (*,*) ' [101] in sample coordinates '
+! mv_line = line(0.D0, -(cos(sigma*dtor)+sin(sigma*dtor)), cos(sigma*dtor)-sin(sigma*dtor))
+mv_line = line(1.D0,0.D0,1.D0)
+! mv_line = mv_line%normalized()
+! pt = (line(1.D0,0.D0,1.D0)*mv_e0123).sandwich.fullrotor
+pt = line(1.D0,0.D0,1.D0).sandwich.fullrotor
+call pt%log(' rotated [101] ')
+
+
+! next we construct the translator
+mv_T = PGA3D_T( 1.D0, 0 )
+do i=5,7
+  a = mv_detectornormal%getcomp(i) * L * 0.5D0 
+  ! if ((i.eq.5).or.(i.eq.7)) then 
+  !     call mv_T%setcomp( -a, i )
+  !   else
+      call mv_T%setcomp( a, i )
+  ! end if 
+end do 
+call mv_T%log(' translator ')
+
+! pick a point in the plane
+! pt = point( 0.D0, -L, 100.D0 )
+pt = point( 0.D0, -L/ct, 0.D0 )
+pt = pt%normalized()
+call pt%log(' original point ')
+mv_pp = (mv_plane * pt).inner.mv_e0123
+call mv_pp%log( ' point in plane ? ')
+a = mv_pp%getcomp(15)
+write (*,*) ' distance point to plane = ', a
+
+write (*,*) ' b, c, d = ', 0.D0, b, c, d 
+write (*,*) ' x, y, z = ',0.D0, -L/ct, 0.D0 
+write (*,*) 'left hand side = ', b*(-L/ct)+d
+! and translate it
+mv_pp = pt.sandwich.mv_T
+! mv_pp = mv_T.sandwich.pt
+call mv_pp%log(' translated point ')
+
+mv_line = line(1.D0,0.D0,0.D0)
+rotor1 = rotor(-thetac*dtor, mv_line)
+pt = mv_pp.sandwich.rotor1
+call rotor1%log(' rotor components ')
+call pt%log(' undoing the detector tilt ')
+
+! next we test the point inside cone code
+mv_pp = point(0.D0, 0.D0, 100.D0)
+pt = point(0.D0,-100.D0,0.D0)
+mv_line = mv_pp.vee.pt ! cone axis
+mv_line = mv_line%normalized()
+call mv_line%log( ' center line ')
+
+a = cos(cPi/6.D0)
+do i=1,30 
+  pt = mv_pp.vee.point(0.D0,-100.D0, 100.D0 - (i-1)* 20.D0)
+  pt = pt%normalized()
+  pt = pt.inner.mv_line
+  b = pt%getcomp(0)
+  if (abs(b).gt.a) then 
+    write (*,*) ' point is inside ',a,b,100.D0 - (i-1)* 20.D0
+  else
+    write (*,*) ' point is outside ',a,b,100.D0 - (i-1)* 20.D0
+  end if 
+end do 
+
+write (*,*) ' ---> rectangle check'
+
+! intersection with rectangle 
+BB = point(0.D0,-100.D0,0.D0)
+call BB%log( ' BB ' )
+
+! generate the infinite plane in which the detector lies
+mv_u = point(1.D0,0.D0,0.D0,ideal=.TRUE.)
+mv_w = point(0.D0,0.D0,1.D0,ideal=.TRUE.)
+Prect = BB.vee.mv_u.vee.mv_w
+call Prect%log(' Prect ')
+
+do i=0,10
+! generate a line from the origin in a certain direction
+    mv_line = point(0.D0,0.D0,0.D0).vee.point(0.D0,cos(i*cPi/20.D0),-sin(i*cPi/20.D0), ideal=.TRUE.)
+    call mv_line%log( ' line ')
+    pt = mv_line.wedge.Prect
+    pt = pt - BB
+    pt = pt.muls.(1.D0/pt%getcomp(14))
+    call pt%log( ' point in plane ' )
+! extract coordinates and perform standard dot product
+    call getpoint( pt, x, y, z )
+    call getpoint( mv_u, ux, uy, uz )
+    call getpoint( mv_w, wx, wy, wz )
+    pdotu = ux*x+uy*y+uz*z 
+    pdotw = wx*x+wy*y+wz*z 
+    write (*,*) pdotu, pdotw
+    write (*,*) ' '
+end do
+
+
+! d = 30.0*dtor   ! opening angle of the cone
+! Q = 0.D0
+! Q(1,1) = 1.D0
+! Q(2,2) = 1.D0
+! Q(3,3) = -tan(d)**2
+
+! a = 90.D0*dtor
+! MM = 0.D0 
+! MM(1,1) = 1.D0
+! MM(2,2) = cos(a)
+! MM(2,3) = sin(a)
+! MM(3,2) = -sin(a)
+! MM(3,3) = cos(a)
+! MM(4,4) = 1.D0 
+
+! Qtilt =  matmul( MM, matmul(Q,MM) )
+
+! xyz = (/ 1.D0, 1.D0, 1.D0, 1.D0 /)
+! b = 0.D0
+! do i=1,4
+!     do j=1,4
+!         b = b + xyz(i)*Qtilt(i,j)*xyz(j)
+!     end do 
+! end do 
+! write(*,*) xyz, b 
+
+! xyz = (/ 0.D0, 0.D0, -1.D0, 1.D0 /)
+! b = 0.D0
+! do i=1,4
+!     do j=1,4
+!         b = b + xyz(i)*Qtilt(i,j)*xyz(j)
+!     end do 
+! end do 
+! write(*,*) xyz, b 
 
 
 
 
-
-
-! L = 1000.D0 
-! alpha = cPi*0.5D0 - 70.D0*dtor + 10.D0 * dtor
-! sa = sin(alpha)
-! ca = cos(alpha)
-! a = L * sa
-! b = 0.D0 
-! c = L * ca
-! d = L*L
-
-! call PGA3D_initialize()
 
 ! mv_line = line(0.D0,0.D0,c)
 ! mv_line = mv_line%normalized()

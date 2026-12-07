@@ -1,5 +1,5 @@
 ;
-; Copyright (c) 2013-2023, Marc De Graef Research Group/Carnegie Mellon University
+; Copyright (c) 2013-2025, Marc De Graef Research Group/Carnegie Mellon University
 ; All rights reserved.
 ;
 ; Redistribution and use in source and binary forms, with or without modification, are 
@@ -58,6 +58,11 @@ end else begin
                 delist = ['jpeg','tiff','bmp']
                 de = delist[Efitdata.imageformat]
                 filename = DIALOG_PICKFILE(/write,default_extension=de,path=Efitdata.pathname,title='enter filename without extension')
+                if (filename eq '') then begin
+                  Core_Print,'No file name selected; pattern not saved'
+                  break
+                endif
+                wset, Efitdata.drawID
                 im = tvrd()
                 case de of
                     'jpeg': write_jpeg,filename,im,quality=100
