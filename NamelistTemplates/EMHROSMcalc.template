@@ -1,0 +1,21 @@
+ &HROSMcalcdata
+! The line above must not be changed
+!
+! The values below are the default values for this program
+!
+! [deg] misorientation ball radius (omega_c) of the HR-OSM run being modeled
+ misorang = 5.0,
+! number of sampling points along the semi-edge of the misorientation ball (N)
+ nsamples = 20,
+! number of top matches (n); this is also the maximum value of the modeled map
+ nosm = 20,
+! [deg] list radius r; if positive, this overrides the value computed from
+! misorang, nsamples and nosm
+ listradius = -1.0,
+! input dot product file (must contain refined orientations)
+ dpfile = 'undefined',
+! output HDF5 file
+ outfile = 'undefined',
+! output tiff file for the modeled HR-OSM map
+ tiffname = 'undefined',
+ /

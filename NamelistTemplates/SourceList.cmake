@@ -24,6 +24,7 @@ set(EMSoft_RESOURCE_FILES
   ${APP_DIR}/EMECPmaster.template
   ${APP_DIR}/EMgetADP.template
   ${APP_DIR}/EMgetOSM.template
+  ${APP_DIR}/EMHROSMcalc.template
   ${APP_DIR}/EMgetANG.template
   ${APP_DIR}/EMgetCTF.template
   ${APP_DIR}/EMGBO.template
