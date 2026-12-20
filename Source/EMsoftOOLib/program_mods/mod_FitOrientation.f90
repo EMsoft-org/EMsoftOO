@@ -1908,7 +1908,8 @@ if (ronl%method.eq.'FIT') then
 
 !$OMP PARALLEL DEFAULT(SHARED) PRIVATE(TID,ii,tmpimageexpt,jj,quat,quat2,binned,ma,mi,eindex,PScorrectionmapth) &
 !$OMP& PRIVATE(EBSDpatternintd,EBSDpatterninteger,EBSDpatternad,imagedictflt,kk,ll,mm, myEBSD) &
-!$OMP& PRIVATE(X,INITMEANVAL,XL,XU,STEPSIZE,dpPS,eulerPS,rfz,euinp,pos, q, qu, qq2, qq, eu, ho, mystat)
+!$OMP& PRIVATE(X,INITMEANVAL,XL,XU,STEPSIZE,dpPS,eulerPS,rfz,euinp,pos, q, qu, qq2, qq, eu, ho, mystat) &
+!$OMP& PRIVATE(F,dp,samplex,sampley,dx,dy,rho,nn,omega,myeu,myqu,myho,qqq,myquat,qquat2,euinp2)
 
           TID = OMP_GET_THREAD_NUM()
 
