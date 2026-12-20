@@ -1284,7 +1284,8 @@ character(11)                       :: dstr
 character(15)                       :: tstrb, tstre
 character(3)                        :: vendor
 integer(kind=irg)                   :: i,j, std=6, kk, d, itype, n
-integer(kind=irg)                   :: pgnum
+integer(kind=irg)                   :: pgnum, pgNfold
+logical                             :: pgMirror
 ! integer  (kind=irg                ),allocatable   :: indexmain(:,:)
 real(kind=sgl)                      :: io_real(2), ma, mi, pcvals(3)
 real(kind=dbl)                      :: tstart, tstop
@@ -1414,6 +1415,8 @@ call cell%readDataHDF(SG, EMsoft, useXtalName=fname)
 pgnum = SG%getPGnumber()
 io_int = pgnum
 call Message%WriteValue(' Setting point group number to ',io_int,1)
+! symmetry of the point group with respect to the z-axis (used to speed up the cross correlation)
+call SphereIndexer_PGsymmetry(pgnum, pgNfold, pgMirror)
 
 !=====================================================
 ! open the pattern file for reading
@@ -1495,7 +1498,22 @@ end if
 !$OMP CRITICAL  
 ! write (*,*) 'Thread ',TID,': ',sinl%bw, self%sig, self%L, sinl%thetac, sinl%delta, numsx, numsy, mpnl%npx
   call indexers(TID)%init(sinl%bw, dble(self%sig), dble(self%L), dble(sinl%thetac), dble(sinl%delta), numsx, numsy, &
-                    mpnl%npx, mLPNH, mLPSH, sinl%circmask)
+                    mpnl%npx, mLPNH, mLPSH, sinl%circmask, pgNfold, pgMirror)
+  if (TID.eq.0) then 
+    io_int(1) = indexers(TID)%fNf
+    if (indexers(TID)%fMr.eqv..TRUE.) then 
+      call Message%WriteValue(' master pattern symmetry used for cross correlation: z mirror plane and z-axis fold ', &
+                              io_int, 1, "(I2)")
+    else
+      call Message%WriteValue(' master pattern symmetry used for cross correlation: no z mirror plane, z-axis fold ', &
+                              io_int, 1, "(I2)")
+    end if 
+    if ((indexers(TID)%fNf.ne.pgNfold).or.(indexers(TID)%fMr.neqv.pgMirror)) then 
+      io_real(1:2) = sngl(indexers(TID)%symErr)
+      call Message%WriteValue('   (point group symmetry not found in master pattern; power fractions violating'// &
+                              ' rotation/mirror : ', io_real, 2, "(2F8.4,')')")
+    end if 
+  end if 
 !$OMP END CRITICAL  
 
 !$OMP BARRIER
