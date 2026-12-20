@@ -253,7 +253,7 @@ IMPLICIT NONE
    !! second part of error message (brief explanation)
 
   call self % printMessage(' ----> Fatal error in routine '//s1//': '//s2, frm='(//A/)', redirect=stderr)
-  stop '  Progam ended abnormally'
+  error stop '  Progam ended abnormally'
 
 end subroutine printShortError
 
@@ -290,7 +290,7 @@ IMPLICIT NONE
   end if
   io_int(1) = status
   call self % WriteValue(' Error Status :',io_int,1,"(I7/)", redirect=stderr)
-  stop '  Progam ended abnormally'
+  error stop '  Progam ended abnormally'
 
 end subroutine printErrorStatus
 
