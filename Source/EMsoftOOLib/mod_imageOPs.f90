@@ -25,6 +25,12 @@ implicit none
     real   (c_double),pointer     :: pImOut (:,:) ! fortran pointer for output of pFwd
     real   (c_double),pointer     :: pDctIn (:,:) ! fortran pointer for input  to pRev
     real   (c_double),pointer     :: pDctOut(:,:) ! fortran pointer for output of pRev
+    ! fallback for FFTW implementations without multi-dimensional r2r (DCT) support (e.g., the Intel MKL
+    ! FFTW3 interface, which returns a NULL plan): the DCT rescaling is linear and separable, so it can
+    ! be applied as  out = Aw * in * transpose(Ah)  with two small precomputed matrices
+    logical                       :: useMat = .FALSE. ! true if the matrix fallback is used instead of FFTW
+    real   (kind=dbl),allocatable :: Aw(:,:)      ! (wOut, wIn) 1D rescaling operator along the first dimension
+    real   (kind=dbl),allocatable :: Ah(:,:)      ! (hOut, hIn) 1D rescaling operator along the second dimension
   contains
     !@brief               : initialize an image rescaler
     !@param w [IN] integer: input image width
@@ -66,7 +72,7 @@ contains
     real   (kind=dbl     )                     :: s
     integer(kind=irg     )                     :: iIn(2), iOut(2)
     type   (ImageRescaler)                     :: scaler
-    logical                                    :: zer = .false.
+    logical                                    :: zer
     type   (io_T         )                     :: Message
 
     ! get shape of arrays
@@ -81,6 +87,7 @@ contains
 
     ! if a single scale factor works build a rescaler and apply
     call scaler%init(iIn(1), iIn(2), s)
+    zer = .false.
     if(present(dc0)) zer = dc0
     call scaler%rescale(in, out, zer)
 
@@ -149,7 +156,50 @@ contains
     this%pFwd = fftw_plan_r2r_2d(this%hIn , this%wIn , this%pImIn , this%pImOut , FFTW_REDFT10, FFTW_REDFT10, FFTW_MEASURE)
     this%pRev = fftw_plan_r2r_2d(this%hOut, this%wOut, this%pDctIn, this%pDctOut, FFTW_REDFT01, FFTW_REDFT01, FFTW_MEASURE)
     ! call FFTW_saveWisdom() ! save any new wisdom to file !!! this requires sphfft
+
+    ! not every FFTW3 implementation supports multi-dimensional r2r transforms; the Intel MKL FFTW3 
+    ! interface returns a NULL plan for them, and executing such a plan silently does nothing.
+    ! In that case we fall back to an equivalent matrix formulation of the same operation.
+    this%useMat = (.not.c_associated(this%pFwd)).or.(.not.c_associated(this%pRev))
+    if (this%useMat) then
+      call ImageRescaler_DCTmatrix(this%wIn, this%wOut, this%Aw)
+      call ImageRescaler_DCTmatrix(this%hIn, this%hOut, this%Ah)
+    end if
   end subroutine ImageRescaler_Init
+
+  !@brief   : build the 1D operator equivalent to DCT-II -> crop / zero pad -> DCT-III (FFTW REDFT10 / REDFT01)
+  !@param n : input length
+  !@param m : output length
+  !@param A : (m, n) matrix such that out = matmul(A, in), including the 1/(2n) normalization
+  subroutine ImageRescaler_DCTmatrix(n, m, A)
+  !DEC$ ATTRIBUTES DLLEXPORT :: ImageRescaler_DCTmatrix
+  implicit none
+    integer(kind=irg),INTENT(IN)                :: n
+    integer(kind=irg),INTENT(IN)                :: m
+    real   (kind=dbl),INTENT(INOUT),allocatable :: A(:,:)
+
+    integer(kind=irg)                           :: i, j, k, kmax
+    real   (kind=dbl)                           :: ci(0:n-1), cj(0:m-1)
+
+    if (allocated(A)) deallocate(A)
+    allocate(A(m,n))
+    A = 1.D0                 ! k = 0 term
+    kmax = min(n, m) - 1     ! highest frequency that survives the crop (down scaling) or exists (up scaling)
+    do k = 1, kmax
+      do i = 0, n-1
+        ci(i) = cos(cPi * (dble(i) + 0.5D0) * dble(k) / dble(n))
+      end do
+      do j = 0, m-1
+        cj(j) = cos(cPi * (dble(j) + 0.5D0) * dble(k) / dble(m))
+      end do
+      do i = 0, n-1
+        do j = 0, m-1
+          A(j+1,i+1) = A(j+1,i+1) + 2.D0 * cj(j) * ci(i)
+        end do
+      end do
+    end do
+    A = A / dble(n)
+  end subroutine ImageRescaler_DCTmatrix
 
   !@brief     : clean up an image rescaler
   !@param this: structure to clean up
@@ -175,6 +225,9 @@ contains
       if(c_associated(this%pBuf2)) call fftw_free        (this%pBuf2) ! free work arrays
       deallocate(this%pBuf2)
     endif
+    if(allocated(this%Aw)) deallocate(this%Aw)
+    if(allocated(this%Ah)) deallocate(this%Ah)
+    this%useMat = .FALSE.
   end subroutine ImageRescaler_Destroy
 
   !@brief     : clean up resources automatically
@@ -199,6 +252,14 @@ contains
     class(ImageRescaler),INTENT(INOUT) :: this ! structure to use for rescaling
     real (kind=dbl     ),INTENT(INOUT) :: out(1:this%wOut, 1:this%hOut) ! structure to use for rescaling
     logical             ,INTENT(IN)    :: dc0
+
+    ! matrix fallback if the FFTW implementation has no 2D DCT (see ImageRescaler_Init)
+    if (this%useMat) then
+      out = matmul( matmul(this%Aw, this%pImIn), transpose(this%Ah) )
+      ! setting the DC coefficient to zero is the same as subtracting the mean of the input image
+      if(dc0) out = out - sum(this%pImIn) / dble(this%wIn * this%hIn)
+      return
+    end if
 
     ! first compute DCT of input image
     call fftw_execute_r2r(this%pFwd, this%pImIn, this%pImOut) ! do forward transformation
@@ -233,10 +294,11 @@ contains
     integer(kind=1       ),INTENT(IN)          :: in (1:this%wIn , 1:this%hIn ) ! structure to use for rescaling
     real   (kind=dbl     ),INTENT(INOUT)       :: out(1:this%wOut, 1:this%hOut) ! structure to use for rescaling
     logical               ,INTENT(IN),optional :: dc0
-    logical                                    :: zer = .false.
+    logical                                    :: zer
+    zer = .false.
     if(present(dc0)) zer = dc0
     this%pImIn = in ! copy input to fftw allocated array
-    call ImageRescaler_Rescale(this, out, dc0) ! do rescaling
+    call ImageRescaler_Rescale(this, out, zer) ! do rescaling
   end subroutine ImageRescaler_Rescale8
 
   !@brief     : rescale an image (this could be modified to include a filter)
@@ -251,10 +313,11 @@ contains
     integer(kind=2       ),INTENT(IN)          :: in (1:this%wIn , 1:this%hIn ) ! structure to use for rescaling
     real   (kind=dbl     ),INTENT(INOUT)       :: out(1:this%wOut, 1:this%hOut) ! structure to use for rescaling
     logical               ,INTENT(IN),optional :: dc0
-    logical                                    :: zer = .false.
+    logical                                    :: zer
+    zer = .false.
     if(present(dc0)) zer = dc0
     this%pImIn = in ! copy input to fftw allocated array
-    call ImageRescaler_Rescale(this, out, dc0) ! do rescaling
+    call ImageRescaler_Rescale(this, out, zer) ! do rescaling
   end subroutine ImageRescaler_Rescale16
 
   !@brief     : rescale an image (this could be modified to include a filter)
@@ -269,10 +332,11 @@ contains
     real (kind=sgl     ),INTENT(IN)          :: in (1:this%wIn , 1:this%hIn ) ! structure to use for rescaling
     real (kind=dbl     ),INTENT(INOUT)       :: out(1:this%wOut, 1:this%hOut) ! structure to use for rescaling
     logical             ,INTENT(IN),optional :: dc0
-    logical                                  :: zer = .false.
+    logical                                  :: zer
+    zer = .false.
     if(present(dc0)) zer = dc0
     this%pImIn = in ! copy input to fftw allocated array
-    call ImageRescaler_Rescale(this, out, dc0) ! do rescaling
+    call ImageRescaler_Rescale(this, out, zer) ! do rescaling
   end subroutine ImageRescaler_Rescale32
 
   !@brief     : rescale an image (this could be modified to include a filter)
@@ -287,10 +351,11 @@ contains
     real (kind=dbl     ),INTENT(IN)          :: in (1:this%wIn , 1:this%hIn ) ! structure to use for rescaling
     real (kind=dbl     ),INTENT(INOUT)       :: out(1:this%wOut, 1:this%hOut) ! structure to use for rescaling
     logical             ,INTENT(IN),optional :: dc0
-    logical                                  :: zer = .false.
+    logical                                  :: zer
+    zer = .false.
     if(present(dc0)) zer = dc0
     this%pImIn = in ! copy input to fftw allocated array
-    call ImageRescaler_Rescale(this, out, dc0) ! do rescaling
+    call ImageRescaler_Rescale(this, out, zer) ! do rescaling
   end subroutine ImageRescaler_Rescale64
 
 end module mod_imageOPs

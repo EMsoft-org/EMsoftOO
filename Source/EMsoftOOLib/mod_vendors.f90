@@ -2503,7 +2503,7 @@ open(unit=dataunit2,file=trim(angname),status='unknown',action='write',iostat=ie
 write(dataunit2,'(A)') '# TEM_PIXperUM          1.000000'
 s = ( float(sinl%patdims(1))*0.5 + spar(1) ) / float(sinl%patdims(1))      ! x-star
 write(dataunit2,'(A,F9.6)') '# x-star                ', s
-s = ( float(sinl%patdims(1))*0.5 + spar(2) ) / float(sinl%patdims(2))      ! y-star
+s = ( float(sinl%patdims(2))*0.5 + spar(2) ) / float(sinl%patdims(2))      ! y-star
 write(dataunit2,'(A,F9.6)') '# y-star                ', s
 s = spar(3) / ( sinl%delta * float(sinl%patdims(1)) )                   ! z-star
 write(dataunit2,'(A,F9.6)') '# z-star                ', s 

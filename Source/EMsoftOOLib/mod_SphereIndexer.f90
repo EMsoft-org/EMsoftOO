@@ -239,7 +239,6 @@ contains
 
     ! convert result to quaternion
     res%qu = Wigner_zyz2qu(eu)
-write (*,*) ' Indexer eu = ', eu/dtor
 
   end function SphereIndexer_Index
 

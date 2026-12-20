@@ -3017,7 +3017,7 @@ character(fnlen, KIND=c_char),allocatable,TARGET    :: stringarray(:)
 integer(kind=irg)                                   :: hdferr, filetype, i, j, ii, jj,indx, istat, L
 character(fnlen)                                    :: groupname, dataset, h5ebsdfile, savefile
 logical                                             :: noindex, g_exists, overwrite=.TRUE.
-real(kind=sgl)                                      :: eulerarray(3,ipar(4)), spar(5)
+real(kind=sgl)                                      :: spar(5)
 
 real(kind=sgl),allocatable                          :: kam(:,:), ISMap(:)
 
@@ -3028,8 +3028,6 @@ integer(kind=irg),allocatable                       :: SEMsignal(:), lindexmain(
 real(kind=sgl)                                      :: isratio, io_real(1), WD
 
 call setRotationPrecision('d')
-
-associate(ebsdnl=>self%nml)
 
 spar = sngl(fpar)
 !=====================================================
@@ -3088,7 +3086,7 @@ dataset = SC_CIMap
 !=====================================================
 ! Fit
 dataset = SC_Fit
-  allocate(eangle(ipar(3)),stat=istat)
+  allocate(eangle(ipar(1)),stat=istat)
   eangle = 1.0
   hdferr = HDF%writeDatasetFloatArray(dataset, eangle, ipar(1))
   if (hdferr.ne.0) call HDF%error_check('sphh5ebsd_writeFile_:Error writing dataset Fit', hdferr)
@@ -3178,20 +3176,20 @@ dataset = SC_EulerAngles
   if (g_exists) then
      hdferr = HDF%writeDatasetFloatArray(dataset, eulers, 3, ipar(1), overwrite)
   else
-     hdferr = HDF%writeDatasetFloatArray(dataset, eulers, 3, ipar(3))
+     hdferr = HDF%writeDatasetFloatArray(dataset, eulers, 3, ipar(1))
   end if
   if (hdferr.ne.0) call HDF%error_check('sphh5ebsd_writeFile_:Error writing dataset EulerAngles', hdferr)
 
 !=====================================================
 ! Euler angles: Phi
 dataset = SC_Phi
-  hdferr = HDF%writeDatasetFloatArray(dataset, eulers(1,:), ipar(1))
+  hdferr = HDF%writeDatasetFloatArray(dataset, eulers(2,:), ipar(1))
   if (hdferr.ne.0) call HDF%error_check('sphh5ebsd_writeFile_:Error writing dataset Phi', hdferr)
 
 !=====================================================
 ! Euler angles: Phi1
 dataset = SC_Phi1
-  hdferr = HDF%writeDatasetFloatArray(dataset, eulers(2,:), ipar(1))
+  hdferr = HDF%writeDatasetFloatArray(dataset, eulers(1,:), ipar(1))
   if (hdferr.ne.0) call HDF%error_check('sphh5ebsd_writeFile_:Error writing dataset Phi1', hdferr)
 
 !=====================================================
@@ -3215,7 +3213,7 @@ dataset = SC_XPos
   else
     do jj=1,sinl%ROImask(4)
       do ii=1,sinl%ROImask(3)
-        results(sinl%ROImask(3)*(jj-1)+ii) = (ii-1)*sinl%scandims(4)
+        results(sinl%ROImask(3)*(jj-1)+ii) = (ii-1)*sinl%scandims(3)
       end do
     end do
   end if
@@ -3229,13 +3227,13 @@ dataset = SC_YPos
   if (sum(sinl%ROImask).eq.0) then
     do jj=1,int(sinl%scandims(2))
       do ii=1,int(sinl%scandims(1))
-        results(int(sinl%scandims(1))*(jj-1)+ii) = (ii-1)*sinl%scandims(3) 
+        results(int(sinl%scandims(1))*(jj-1)+ii) = (jj-1)*sinl%scandims(4)
       end do
     end do
   else
     do jj=1,sinl%ROImask(4)
       do ii=1,sinl%ROImask(3)
-        results(sinl%ROImask(3)*(jj-1)+ii) = (ii-1)*sinl%scandims(4)
+        results(sinl%ROImask(3)*(jj-1)+ii) = (jj-1)*sinl%scandims(4)
       end do
     end do
   end if
@@ -3257,7 +3255,7 @@ dataset = SC_PointGroupNumber
 
 ! number of experimental patterns
 dataset = SC_NumExptPatterns
-  hdferr = HDF%writeDatasetInteger(dataset, ipar(3))
+  hdferr = HDF%writeDatasetInteger(dataset, ipar(1))
   if (hdferr.ne.0) call HDF%error_check('sphh5ebsd_writeFile_:Error writing dataset NumExptPatterns', hdferr)
 
 ! leave this group
@@ -3286,7 +3284,7 @@ dataset = SC_CameraAzimuthalAngle
 !=====================================================
 ! Camera Elevation Angle
 dataset = SC_CameraElevationAngle
-  hdferr = HDF%writeDatasetFloat(dataset, ebsdnl%thetac)
+  hdferr = HDF%writeDatasetFloat(dataset, sinl%thetac)
   if (hdferr.ne.0) call HDF%error_check('sphh5ebsd_writeFile_:Error writing dataset TopMatchIndices', hdferr)
 
 !=====================================================
@@ -3322,13 +3320,13 @@ dataset = SC_Operator
 !=====================================================
 ! Pattern height
 dataset = SC_PatternHeight
-  hdferr = HDF%writeDatasetInteger(dataset, ebsdnl%numsx/ebsdnl%binning)
+  hdferr = HDF%writeDatasetInteger(dataset, sinl%patdims(2)/sinl%binning)
   if (hdferr.ne.0) call HDF%error_check('sphh5ebsd_writeFile_:Error writing dataset Pattern Height', hdferr)
 
 !=====================================================
 ! Pattern width
 dataset = SC_PatternWidth
-  hdferr = HDF%writeDatasetInteger(dataset, ebsdnl%numsy/ebsdnl%binning)
+  hdferr = HDF%writeDatasetInteger(dataset, sinl%patdims(1)/sinl%binning)
   if (hdferr.ne.0) call HDF%error_check('sphh5ebsd_writeFile_:Error writing dataset Pattern Width', hdferr)
 
 !=====================================================
@@ -3390,8 +3388,6 @@ dataset = SC_nRows
 
 ! once all these have been written, we simply pop all the way to the top and close the file
   call HDF%popall()
-
-end associate
 
 end subroutine sphh5ebsd_writeFile_
 
