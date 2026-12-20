@@ -466,9 +466,14 @@ integer(kind=irg)               :: output(dimx,dimy)
 
 integer(kind=irg)               :: ts, hts, ntx, nty, i, j, i1, i2, ir, ic, istop, jstop, ix0, iy0, Tvalx, Tvaly
 integer(kind=irg),parameter     :: nh=256
-integer(kind=irg),allocatable   :: subim(:,:)
-real(kind=sgl),allocatable      :: tmp(:), tintx(:,:), tinty(:,:), LL(:,:), LR(:,:), UL(:,:), UR(:,:)
-integer(kind=irg),allocatable   :: chistarr(:,:,:)
+! NOTE: this routine is called once per pattern from inside OpenMP parallel loops; the work
+! arrays are automatic (stack) arrays of the largest size needed, because repeated allocate/
+! deallocate calls inside the tile loops contend for the run-time heap lock across threads.
+! tile size ts = max(dimx,dimy)/nr; half tile size hts = max(ts/2,1); ntx = (dimx-1)/hts
+integer(kind=irg)               :: subim(max(max(dimx,dimy)/nr,1),max(max(dimx,dimy)/nr,1))
+real(kind=sgl)                  :: tmp(max(max(dimx,dimy)/nr/2,1))
+real(kind=sgl),dimension(max(max(dimx,dimy)/nr/2,1),max(max(dimx,dimy)/nr/2,1)) :: tintx, tinty, LL, LR, UL, UR
+integer(kind=irg)               :: chistarr(nh,max((dimx-1)/max(max(dimx,dimy)/nr/2,1),1),2)
 
 if (PRESENT(verbose)) write(*,*) minval(im),maxval(im)
 output = 0
@@ -479,19 +484,15 @@ hts = maxval( (/ ts/2, 1 /) )                   ! half the tile size
 ntx = (dimx-1)/hts                              ! number of tiles along x
 nty = (dimy-1)/hts                              ! number of tiles along y
 
-! allocate temporary array to create tile interpolation matrices
-allocate(tmp(hts))
+! temporary array to create tile interpolation matrices
 tmp = (/ (dble(i), i=0,hts-1) /) / dble(hts)
 
-allocate(tintx(hts,hts), tinty(hts,hts))
 do j=1,hts
   tintx(1:hts,j) = tmp(1:hts)
 end do
 tinty = transpose(tintx)
-deallocate(tmp)
 
 ! define the array that will hold two rows of cumulative histograms
-allocate(chistarr(nh,ntx,2))
 chistarr = 0
 
 do ir = 1, nty+1
@@ -514,14 +515,11 @@ do ir = 1, nty+1
 !if (PRESENT(verbose)) write(*,*) ix0, istop, iy0, jstop, Tvalx, Tvaly
 
 ! extract the sub image and compute its cumulative histogram (histogram starts at bin 1)
-      allocate(subim(Tvalx,Tvaly))
       subim = 0
       subim(1:Tvalx,1:Tvaly) = im(ix0:istop, iy0:jstop)  + 1
 !if (PRESENT(verbose)) write (*,*) 'subim : ',minval(subim),maxval(subim)
 
-      chistarr(1:nh,ic,2) = cumul_histogram( Tvalx, Tvaly, subim )
-
-      deallocate(subim)
+      chistarr(1:nh,ic,2) = cumul_histogram( Tvalx, Tvaly, subim(1:Tvalx,1:Tvaly) )
     end do
   end if
 !if (PRESENT(verbose)) write(*,*) minval(chistarr),maxval(chistarr)
@@ -545,9 +543,6 @@ do ir = 1, nty+1
     Tvaly = hts
     if (jstop.eq.dimy) Tvaly = jstop-iy0 + 1
 
-! allocate the sub image and the four interpolation arrays
-    allocate(subim(Tvalx,Tvaly),LL(Tvalx,Tvaly),LR(Tvalx,Tvaly),UL(Tvalx,Tvaly),UR(Tvalx,Tvaly))
-
 ! get the sub image
     subim(1:Tvalx,1:Tvaly) = im(ix0:istop, iy0:jstop) + 1
 
@@ -567,13 +562,10 @@ do ir = 1, nty+1
     end do
 
 ! perform the interpolation along x
-    LL = LL + (LR-LL) * tintx(1:Tvalx,1:Tvaly)
-    UL = UL + (UR-UL) * tintx(1:Tvalx,1:Tvaly)
+    LL(1:Tvalx,1:Tvaly) = LL(1:Tvalx,1:Tvaly) + (LR(1:Tvalx,1:Tvaly)-LL(1:Tvalx,1:Tvaly)) * tintx(1:Tvalx,1:Tvaly)
+    UL(1:Tvalx,1:Tvaly) = UL(1:Tvalx,1:Tvaly) + (UR(1:Tvalx,1:Tvaly)-UL(1:Tvalx,1:Tvaly)) * tintx(1:Tvalx,1:Tvaly)
 ! and interpolate along y; store the result in the output array
-    output(ix0:istop,iy0:jstop) = int(LL + (UL-LL) * tinty(1:Tvalx,1:Tvaly))
-
-! deallocate the arrays
-    deallocate(subim, LL, LR, UL, UR)
+    output(ix0:istop,iy0:jstop) = int(LL(1:Tvalx,1:Tvaly) + (UL(1:Tvalx,1:Tvaly)-LL(1:Tvalx,1:Tvaly)) * tinty(1:Tvalx,1:Tvaly))
   end do
 end do
 

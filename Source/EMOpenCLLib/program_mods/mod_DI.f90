@@ -1512,7 +1512,7 @@ dictionaryloop: do ii = 1,cratio+1
      if (trim(DIFT%nml%indexingmode).eq.'dynamic') then
       call memth%alloc(binned, (/ binx,biny /), 'binned', TID=TID, initval = 0.0)
 
-!$OMP PARALLEL DO SCHEDULE(DYNAMIC) DEFAULT(SHARED) PRIVATE(qu,binned,quat,ro,iii,jj,ll,mm,pp,ierr,io_int, &
+!$OMP PARALLEL DO SCHEDULE(DYNAMIC) DEFAULT(SHARED) PRIVATE(qu,binned,quat,ro,eu,iii,jj,ll,mm,pp,ierr,io_int, &
 !$OMP& vlen, ma, mi, patternintd, patterninteger, patternad, imagedictflt, imagedictfltflip)
       do pp = 1,ppend(ii)  !Nd or MODULO(FZcnt,Nd)
        if (cancelled.eqv..FALSE.) then
@@ -2512,7 +2512,7 @@ dictionaryloop: do ii = 1,cratio+1
  
       call memth%alloc(binned, (/ binx,biny /), 'binned', TID=TID, initval = 0.0)
 
-!$OMP PARALLEL DO SCHEDULE(DYNAMIC) DEFAULT(SHARED) PRIVATE(qu,binned,quat,ro,iii,jj,ll,mm,pp,ierr,io_int, &
+!$OMP PARALLEL DO SCHEDULE(DYNAMIC) DEFAULT(SHARED) PRIVATE(qu,binned,quat,ro,eu,iii,jj,ll,mm,pp,ierr,io_int, &
 !$OMP& vlen, ma, mi, patternintd, patterninteger, patternad, imagedictflt, imagedictfltflip, dindex) 
 
 
@@ -3338,7 +3338,7 @@ end subroutine OSMDIdriver
 
 !       call memth%alloc(binned, (/ binx,biny /), 'binned', TID=TID, initval = 0.0)
 
-! !$OMP PARALLEL DO SCHEDULE(DYNAMIC) DEFAULT(SHARED) PRIVATE(qu,binned,quat,ro,iii,jj,ll,mm,pp,ierr,io_int, &
+! !$OMP PARALLEL DO SCHEDULE(DYNAMIC) DEFAULT(SHARED) PRIVATE(qu,binned,quat,ro,eu,iii,jj,ll,mm,pp,ierr,io_int, &
 ! !$OMP& vlen, ma, mi, patternintd, patterninteger, patternad, imagedictflt, imagedictfltflip)
 !       do pp = 1,ppend(ii)  !Nd or MODULO(FZcnt,Nd)
 !          binned = 0.0
