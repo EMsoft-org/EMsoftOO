@@ -836,7 +836,7 @@ contains
                 ! loop over columns
                 do m = 0, bwP-1
                     m1 = m + 1 ! c_f_pointer bounds adjustment
-                    if( nonZero(mod(m, 2), m) ) then ! checking for systemic zeros from double mirror and parity mismatch here makes subsequent logic easy
+                    if( nonZero(mod(n, 2), m) ) then ! checking for systemic zeros from double mirror and parity mismatch here makes subsequent logic easy
                         v   = cz ! initialize dot product
                         vnc = cz ! initialize conjugate dot product
                         start = max(maxKN, m) ! max(k, n, m)
@@ -850,7 +850,7 @@ contains
                                 v   = v   + vp ! fm(j,m) *           gn[j]
                                 vnc = vnc + vc ! fm(j,m) * std::conj(gn[j])
                             enddo ! j
-                            if(toggle) vnc = -vnc ! negate sum instead of elements
+                            if(.not.toggle) vnc = -vnc ! negate sum instead of elements
                         else ! mirror
                             toggle = mod(start+m, 2).eq.0
                             do j = start, mBw-1 ! without a mierror we need to increment by 1 instead of 2
@@ -1124,8 +1124,8 @@ contains
                 tG(0) = cn          ! store multiple cos value for subsequent access
             end if ! n.lt.2
 
-            nFold0 = 0.ne.mod(n, flmFold) ! there are systemic zeros from rotational symmetry in flm
-            if (nFold0.eqv..TRUE.) CYCLE  ! flm[m * bw + j] == 0 so there is nothing to accumulate (but we still needed to update the multiple angle recursion)
+            nFold0 = 0.ne.mod(n, glnFold) ! there are systemic zeros from rotational symmetry in gln
+            if (nFold0.eqv..TRUE.) CYCLE  ! gln[n * bw + j] == 0 so there is nothing to accumulate (but we still needed to update the multiple angle recursion)
             expGamma = cmplx(tG(0), uG(0)) ! exp(I n gamma) = cos(n * gamma) + I sin(n * gamma)
 
             ! handle the case of 2 mirror planes with different parity

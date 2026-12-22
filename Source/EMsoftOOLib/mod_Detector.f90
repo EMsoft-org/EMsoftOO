@@ -32,7 +32,8 @@ use mod_kinds
     integer(kind=irg)             :: numsx, numsy ! EBSD detector size in pixels
     integer(kind=irg)             :: d            ! spherical grid half size - RQ(2,-d:d,-d:d)
     real   (kind=dbl),allocatable :: RQ(:,:,:)    ! position on the detector at spherical grid position i,j as [0,1] is 
-                                                  ! (xpc/numsx, ypc/numsy) + RQ(:,i,j) + 0.5
+                                                  ! (-xpc/numsx + RQ(1,i,j), -ypc/numsy - RQ(2,i,j)) + 0.5; RQ(3,i,j) is 
+                                                  ! positive for directions that point towards the detector
   contains
     !@brief                    : initialize an inverse EBSD detector from geometry and spherical grid
     !@param L      [IN] integer: sample -> detector distance (microns)
@@ -134,17 +135,23 @@ contains
     this%d     = d
 
     ! allocate memory
-    allocate(this%RQ(2,-d:d,-d:d)) ! Q(1) and R(2) for each i/j in spherical grid
+    allocate(this%RQ(3,-d:d,-d:d)) ! R(1) and Q(2) for each i/j in spherical grid, and the denominator (3)
 
     ! compute some intermediate values once
     dc = SH_dirCos(d, t) ! direction cosines
     alp = 0.5 * cPi - (sig - thetac) * cPi / 180.D0 ! angle between detector and sample plane in radians
-    write (*,*) 'Inverse detector alpha angle = ', alp/dtor
     ca = cos(alp)
     sa = sin(alp)
 
     ! compute Q and R arrays from direction cosines (north hemisphere)
-    this%RQ(2,:,:) = L / ( dc(1,:,:) * sa + dc(3,:,:) * ca ) ! this is 'd' in the c++ code
+    ! the denominator is positive only for directions that point towards the detector plane; for all other 
+    ! directions it is the antipodal direction that intersects the plane, so we keep track of the sign
+    this%RQ(3,:,:) = dc(1,:,:) * sa + dc(3,:,:) * ca
+    where (this%RQ(3,:,:).gt.0.D0) 
+      this%RQ(2,:,:) = L / this%RQ(3,:,:) ! this is 'd' in the c++ code
+    elsewhere
+      this%RQ(2,:,:) = 0.D0
+    end where
 
     this%RQ(1,:,:) =                         dc(2,:,:)   * this%RQ(2,:,:) ! R=c_y*d=c_y*L/(c_x*sin(alpha)+c_z*cos(alpha) ) 
     this%RQ(2,:,:) = ( sa * dc(3,:,:) - ca * dc(1,:,:) ) * this%RQ(2,:,:) ! Q=(sin(alpha)*c_z-cos(alpha)*c_x)*d
@@ -209,8 +216,10 @@ contains
 
     real   (kind=dbl           )                     :: x, y, fx, fy, cx, cy, v, mean, rx, ry, rr, hx, hy, hh, px, py, stdv
     integer(kind=irg           )                     :: i, j, k, x0, y0, x1, y1, cnt
-    logical                                          :: flipit = .FALSE.
+    logical                                          :: flipit
+    logical                                          :: hit(-this%d:this%d, -this%d:this%d)
 
+    flipit = .FALSE.
     if (present(flip)) then
       if (flip.eqv..TRUE.) flipit = .TRUE.
     end if 
@@ -218,6 +227,7 @@ contains
     ! start by filling sphere with 0
     nh = 0.D0
     sh = 0.D0
+    hit = .FALSE.
 
     ! compute radius of largest inscribed circle on detector
     hx = real(this%numsx) / 2.D0
@@ -229,9 +239,16 @@ contains
     mean = 0.D0
     do j = -this%d, this%d ! loop over first spherical grid direction
       do i = -this%d, this%d ! loop over second spherical grid direction
-        ! compute position on EBSD detector for this spherical grid point (fractional detectors)
-        x = xpc / this%numsx + this%RQ(1,i,j) ! [-0.5, 0.5]
-        y = ypc / this%numsy + this%RQ(2,i,j) ! [-0.5, 0.5]
+        ! only directions that point towards the detector can be recorded
+        if (this%RQ(3,i,j).le.0.D0) cycle
+
+        ! compute position on EBSD detector for this spherical grid point (fractional detectors, [-0.5,0.5]);
+        ! the signs follow the forward detector model used by all other EMsoft programs (GenerateDetector 
+        ! in mod_EBSD), for which the pixel coordinates relative to the pattern center are scin/delta - (xpc,ypc),
+        ! and the first pattern row is the top row of the detector
+        x = - xpc / this%numsx + this%RQ(1,i,j) 
+        y = - ypc / this%numsy - this%RQ(2,i,j) 
+        if(flipit.eqv..true.) y = - y ! pattern rows are stored upside down
 
         ! check if inside circular mask if needed
         if(cir) then
@@ -243,16 +260,15 @@ contains
         endif
 
         ! move origin from detector center to corner
-        x = x + 0.5
-        if(flipit.eqv..true.) y = - y ! flips pattern
-        y = y + 0.5 ! [0, 1]
-        ! if(.true.) y = 1.D0 - y ! flips pattern
+        x = x + 0.5D0
+        y = y + 0.5D0 ! [0, 1]
 
         ! check if this spherical grid point projects onto the detector
         if(x.ge.0.D0.and.y.ge.0.D0.and.x.lt.1.D0.and.y.lt.1.D0) then ! on detector
-          ! don't go out of bounds on the detector
-          px = x * (this%numsx-1) + 1 ! continous pixel coordinate in [1,numsx]
-          py = y * (this%numsy-1) + 1 ! continous pixel coordinate in [1,numsy]
+          ! pixel centers are located at fractional positions (k-1/2)/n, k=1..n (this is also 
+          ! the sampling convention of the DCT that was used to rescale the pattern)
+          px = min( max( x * this%numsx + 0.5D0, 1.D0), dble(this%numsx) ) ! continous pixel coordinate in [1,numsx]
+          py = min( max( y * this%numsy + 0.5D0, 1.D0), dble(this%numsy) ) ! continous pixel coordinate in [1,numsy]
           x0 = int(px) ! left bounding column
           y0 = int(py) ! left bounding column
           x1 = x0 + 1  ! right bounding column
@@ -273,48 +289,22 @@ contains
 
           ! save the value
           nh(i,j) = v
+          hit(i,j) = .TRUE.
           mean = mean + v ! this should technically be weighted by the pixel area
           cnt  = cnt  + 1
         endif
       end do ! i
     end do ! j
 
-    
+    ! nothing to do if the detector does not intersect the spherical grid
+    if (cnt.eq.0) return
 
-    ! subtract mean and compute stdev
+    ! subtract mean and normalize by the standard deviation (back projected points only)
     ! this isn't quite the same as the C++ version which uses a proper area weighted calculation
     mean = mean / cnt
-    stdv = 0.D0
-    do j = -this%d, this%d ! loop over first spherical grid direction
-      do i = -this%d, this%d ! loop over second spherical grid direction
-        ! compute position on EBSD detector for this spherical grid point (fractional detectors)
-        x = xpc / this%numsx + this%RQ(1,i,j) ! [-0.5, 0.5]
-        y = ypc / this%numsy + this%RQ(2,i,j) ! [-0.5, 0.5]
-
-        ! check if inside circular mask if needed
-        if(cir) then
-          ! convert from [-0.5,0.5] in independant direction to [-1,1] in smaller direction
-          rx = x * 2.0 * hx / hh
-          ry = y * 2.0 * hy / hh
-          rr = rx * rx + ry * ry
-          if(rr.gt.1.D0) cycle ! skip points outside circular mask
-        endif
-
-        ! move origin from detector center to corner
-        x = x + 0.5
-        y = y + 0.5
-
-        ! check if this spherical grid point projects onto the detector
-        if(x.ge.0.D0.and.y.ge.0.D0.and.x.lt.1.D0.and.y.lt.1.D0) then ! on detector
-          nh(i,j) = nh(i,j) - mean ! subtract mean
-          v = nh(i,j)
-          stdv = stdv + v * v
-        endif
-      end do ! i
-    end do ! j
-
-    stdv = sqrt(stdv / cnt)
-    nh = nh / stdv
+    where (hit) nh = nh - mean
+    stdv = sqrt( sum(nh*nh, mask=hit) / cnt )
+    if (stdv.gt.0.D0) nh = nh / stdv
 
   end subroutine InverseEBSDDetector_Unproject
 
@@ -337,12 +327,14 @@ contains
     do j = -this%d, this%d ! loop over first spherical grid direction
       do i = -this%d, this%d ! loop over second spherical grid direction
 
+        if (this%RQ(3,i,j).le.0.D0) cycle ! this direction points away from the detector
+
         ! compute position on EBSD detector for this spherical grid point (fractional detectors)
-        x = xpc / this%numsx + this%RQ(1,i,j) + 0.5
-        y = ypc / this%numsy + this%RQ(2,i,j) + 0.5
+        x = -xpc / this%numsx + this%RQ(1,i,j) + 0.5
+        y = -ypc / this%numsy - this%RQ(2,i,j) + 0.5
 
         ! check if this spherical grid point projects onto the detector
-        if(x.ge.0.D0.and.y.ge.0.D0.and.y.le.1.D0.and.y.le.1.D0) then
+        if(x.ge.0.D0.and.y.ge.0.D0.and.x.le.1.D0.and.y.le.1.D0) then
           cnt = cnt + 1 ! inside detector
         endif
       enddo

@@ -49,6 +49,9 @@ use mod_SHcorrelator  ! correlate with master pattern
     real   (kind=dbl           ), allocatable :: patBuf(:,:)      ! work space (rescaled EBSD pattern)
     real   (kind=dbl           )              :: sclFct           ! scale factor for EBSD patterns prior to back projection
     logical                                   :: cirMsk           ! true/false to use/not use circular mask
+    integer(kind=irg           )              :: fNf = 1          ! rotational symmetry of the master pattern about the z axis
+    logical                                   :: fMr = .FALSE.    ! true/false if the master pattern has/doesn't have a z mirror plane
+    real   (kind=dbl           )              :: symErr(2) = 0.D0 ! fraction of the master pattern power that violates fNf / fMr
   contains
     !@brief                      : initialize a spherical indexer
     !@param bw     [IN] integer  : indexing bandwidth
@@ -61,6 +64,8 @@ use mod_SHcorrelator  ! correlate with master pattern
     !@param mLPNH  [IN] real(:,:): north hemisphere of master pattern
     !@param mLPSH  [IN] real(:,:): south hemisphere of master pattern
     !@param cir    [IN] logical  : should a circluar mask be used
+    !@param nFold  [IN] integer  : [optional] rotational symmetry about the z axis (see SphereIndexer_PGsymmetry)
+    !@param zMirror[IN] logical  : [optional] is there a mirror plane normal to the z axis
     procedure :: init      => SphereIndexer_Init
 
     !@brief: clean up a spherical indexer
@@ -93,7 +98,10 @@ contains
   !@param mLPNH  real   : north hemisphere of master pattern
   !@param mLPSH  real   : south hemisphere of master pattern
   !@param cir    [IN] logical  : should a circluar mask be used
-  recursive subroutine SphereIndexer_Init(this, bw, sig, L, thetac, delta, nx, ny, npx, mLPNH, mLPSH, cir)
+  !@param nFold  integer: [optional] rotational symmetry of the crystal about the z axis
+  !@param zMirror logical: [optional] true if the crystal has a mirror plane normal to the z axis
+  !@note                : the symmetry is only used if the master pattern spectrum actually has it
+  recursive subroutine SphereIndexer_Init(this, bw, sig, L, thetac, delta, nx, ny, npx, mLPNH, mLPSH, cir, nFold, zMirror)
   !DEC$ ATTRIBUTES DLLEXPORT :: SphereIndexer_Init
     use mod_io
     use mod_global
@@ -110,9 +118,13 @@ contains
     real     (kind=dbl     ),INTENT(IN)    :: mLPNH(-npx:npx,-npx:npx)
     real     (kind=dbl     ),INTENT(IN)    :: mLPSH(-npx:npx,-npx:npx)
     logical                 ,INTENT(IN)    :: cir
+    integer  (kind=irg     ),INTENT(IN),OPTIONAL :: nFold
+    logical                 ,INTENT(IN),OPTIONAL :: zMirror
 
     type(IO_T)                             :: Message
-    integer  (kind=irg     )               :: d, dMP, nSph, nDet
+    integer  (kind=irg     )               :: d, dMP, nSph, nDet, il, im
+    real     (kind=dbl     )               :: pTot, pRot, pMir, pw
+    real     (kind=dbl     ),parameter     :: symTol = 1.0D-2 ! largest power fraction that may violate a symmetry
     character(fnlen        )               :: layout
     real     (kind=dbl     )               :: omega
     ! clean up an existing object
@@ -153,6 +165,39 @@ contains
     allocate(this%almPat   (0:bw-1, 0:bw-1))
     call this%transformer%analyze(this%nh, this%sh, this%almMaster)
 
+    ! crystal symmetry makes many of the master pattern coefficients vanish: an n-fold axis along z leaves only 
+    ! orders m that are multiples of n, and a mirror plane normal to z leaves only even l+m.  The correlator skips
+    ! those terms, which makes it several times faster.  Since this depends on the symmetry elements being aligned 
+    ! with the z axis of the master pattern (crystal setting), we only use a symmetry element if the spectrum of
+    ! the master pattern confirms it; otherwise we fall back to no symmetry.
+    this%fNf = 1
+    this%fMr = .FALSE.
+    this%symErr = 0.D0
+    if (present(nFold)) this%fNf = max(nFold, 1)
+    if (present(zMirror)) this%fMr = zMirror
+    if ((this%fNf.gt.1).or.(this%fMr.eqv..TRUE.)) then
+      pTot = 0.D0
+      pRot = 0.D0
+      pMir = 0.D0
+      do im = 0, bw-1
+        do il = max(im,1), bw-1      ! skip the l=0 (mean) term
+          pw = abs(this%almMaster(il,im))**2
+          if (im.gt.0) pw = 2.D0 * pw  ! +m and -m
+          pTot = pTot + pw
+          if (mod(im, this%fNf).ne.0) pRot = pRot + pw
+          if (mod(il+im, 2).ne.0)     pMir = pMir + pw
+        end do
+      end do
+      if (pTot.gt.0.D0) then
+        this%symErr = (/ pRot, pMir /) / pTot
+        if (this%symErr(1).gt.symTol) this%fNf = 1
+        if (this%symErr(2).gt.symTol) this%fMr = .FALSE.
+      else
+        this%fNf = 1
+        this%fMr = .FALSE.
+      end if
+    end if
+
     ! build inverse detector using the original detector
     call this%detector%init(L, sig, thetac, d, delta, nx, ny)
 
@@ -173,6 +218,36 @@ contains
     allocate(this%patBuf(this%rescaler%wOut,this%rescaler%hOut))
 
   end subroutine SphereIndexer_Init
+
+  !@brief         : symmetry of a crystallographic point group with respect to the z axis
+  !@param pgnum   : point group number (1-32, International Tables order)
+  !@param nFold   : order of the rotation axis along z (of the rotational subgroup)
+  !@param zMirror : true if there is a mirror plane normal to z
+  !@note          : follows PointGroup::zRot and PointGroup::zMirror in the C++ EMSphInx code;
+  !                 monoclinic groups have their unique axis along b in EMsoft, so nothing along z
+  recursive subroutine SphereIndexer_PGsymmetry(pgnum, nFold, zMirror)
+  !DEC$ ATTRIBUTES DLLEXPORT :: SphereIndexer_PGsymmetry
+  implicit none
+    integer(kind=irg),INTENT(IN)  :: pgnum
+    integer(kind=irg),INTENT(OUT) :: nFold
+    logical          ,INTENT(OUT) :: zMirror
+
+    !                                         1 -1  2  m 2/m 222 mm2 mmm  4 -4 4/m 422 4mm -42m 4/mmm  3 -3 32 3m -3m
+    integer(kind=irg),parameter   :: zr(32) = (/ 1, 1, 1, 1, 1,  2,  2,  2, 4, 2,  4,  4,  4,   2,    4, 3, 3, 3, 3,  3, &
+    !                                         6 -6 6/m 622 6mm -6m2 6/mmm 23 m-3 432 -43m m-3m
+                                                 6, 3,  6,  6,  6,   3,    6, 2,  2,  4,   2,   4 /)
+    logical          ,parameter   :: T = .TRUE., F = .FALSE.
+    logical          ,parameter   :: zm(32) = (/ F, F, F, F, F,  F,  F,  T, F, F,  T,  F,  F,   F,    T, F, F, F, F,  F, &
+                                                 F, T,  T,  F,  F,   T,    T, F,  T,  F,   F,   T /)
+
+    if ((pgnum.ge.1).and.(pgnum.le.32)) then
+      nFold   = zr(pgnum)
+      zMirror = zm(pgnum)
+    else
+      nFold   = 1
+      zMirror = .FALSE.
+    end if
+  end subroutine SphereIndexer_PGsymmetry
 
   !@brief     : clean up an inverse EBSD detector type
   !@param this: SphereIndexer to clean up
@@ -233,13 +308,12 @@ contains
     call this%transformer%analyze(this%nh, this%sh, this%almPat)
 
     ! cross correlate experimental and master pattern spectra
-    fNf = 1
-    fMr = .false.
+    fNf = this%fNf
+    fMr = this%fMr
     res%xc = this%correlator%correlate(this%almMaster, this%almPat, fMr, fNf, eu, ref, eps)
 
     ! convert result to quaternion
     res%qu = Wigner_zyz2qu(eu)
-write (*,*) ' Indexer eu = ', eu/dtor
 
   end function SphereIndexer_Index
 

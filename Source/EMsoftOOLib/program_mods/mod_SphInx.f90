@@ -1270,7 +1270,7 @@ type(HDF_T)                         :: HDF
 type(HDFnames_T)                    :: saveHDFnames
 type(EBSDmasterNameListType)        :: mpnl
 type(MCOpenCLNameListType)          :: mcnl
-type(SphereIndexer)                 :: threadindexer 
+type(SphereIndexer),allocatable     :: indexers(:)
 type(SpaceGroup_T)                  :: SG
 type(Cell_T)                        :: cell
 type(Timing_T)                      :: timer
@@ -1284,9 +1284,11 @@ character(11)                       :: dstr
 character(15)                       :: tstrb, tstre
 character(3)                        :: vendor
 integer(kind=irg)                   :: i,j, std=6, kk, d, itype, n
-integer(kind=irg)                   :: pgnum
+integer(kind=irg)                   :: pgnum, pgNfold
+logical                             :: pgMirror
 ! integer  (kind=irg                ),allocatable   :: indexmain(:,:)
-real(kind=sgl)                      :: tstart, tstop, io_real(2), ma, mi, pcvals(3)
+real(kind=sgl)                      :: io_real(2), ma, mi, pcvals(3)
+real(kind=dbl)                      :: tstart, tstop
 character(fnlen)                    :: xtalname, fname
 integer(kind=irg)                   :: istart, iend, jstart, jend, ipf_wd, ipf_ht
 logical                             :: ROIselected 
@@ -1413,6 +1415,8 @@ call cell%readDataHDF(SG, EMsoft, useXtalName=fname)
 pgnum = SG%getPGnumber()
 io_int = pgnum
 call Message%WriteValue(' Setting point group number to ',io_int,1)
+! symmetry of the point group with respect to the z-axis (used to speed up the cross correlation)
+call SphereIndexer_PGsymmetry(pgnum, pgNfold, pgMirror)
 
 !=====================================================
 ! open the pattern file for reading
@@ -1452,18 +1456,25 @@ allocate(quats (4,totnumexpt))
 allocate(xcorr (  totnumexpt))
 
 if (sinl%nthread.eq.0) then 
-  call OMP_SET_NUM_THREADS(OMP_GET_MAX_THREADS())
+  NUMTHREADS = OMP_GET_MAX_THREADS()
 else
-  call OMP_SET_NUM_THREADS(sinl%nthread)
+  NUMTHREADS = sinl%nthread
 end if
+call OMP_SET_NUM_THREADS(NUMTHREADS)
 
-!$OMP PARALLEL  DEFAULT(SHARED) PRIVATE(TID, threadindexer, i, j, offset3, patrow, pat32, mi, ma, pat, ires, rcnt, ipos)
+! one indexer per thread; these live in a shared array (indexed by thread number) because 
+! a PRIVATE copy of a derived type with allocatable components and a finalizer is created
+! in an undefined state, which causes an access violation at the start of the parallel region
+allocate(indexers(0:NUMTHREADS-1))
 
-NUMTHREADS = OMP_GET_NUM_THREADS()
+tstart = OMP_GET_WTIME()
+
+!$OMP PARALLEL  DEFAULT(SHARED) PRIVATE(TID, i, j, offset3, patrow, pat32, mi, ma, pat, ires, rcnt, ipos)
+
 TID = OMP_GET_THREAD_NUM()
 !$OMP CRITICAL  
 if (TID.eq.0) then 
-  io_int(1) = NUMTHREADS
+  io_int(1) = OMP_GET_NUM_THREADS()
   call Message%WriteValue('  --> number of threads allocated : ',io_int,1)
   rcnt = 1
 end if
@@ -1486,8 +1497,23 @@ end if
 !$OMP BARRIER
 !$OMP CRITICAL  
 ! write (*,*) 'Thread ',TID,': ',sinl%bw, self%sig, self%L, sinl%thetac, sinl%delta, numsx, numsy, mpnl%npx
-  call threadindexer%init(sinl%bw, dble(self%sig), dble(self%L), dble(sinl%thetac), dble(sinl%delta), numsx, numsy, &
-                    mpnl%npx, mLPNH, mLPSH, sinl%circmask)
+  call indexers(TID)%init(sinl%bw, dble(self%sig), dble(self%L), dble(sinl%thetac), dble(sinl%delta), numsx, numsy, &
+                    mpnl%npx, mLPNH, mLPSH, sinl%circmask, pgNfold, pgMirror)
+  if (TID.eq.0) then 
+    io_int(1) = indexers(TID)%fNf
+    if (indexers(TID)%fMr.eqv..TRUE.) then 
+      call Message%WriteValue(' master pattern symmetry used for cross correlation: z mirror plane and z-axis fold ', &
+                              io_int, 1, "(I2)")
+    else
+      call Message%WriteValue(' master pattern symmetry used for cross correlation: no z mirror plane, z-axis fold ', &
+                              io_int, 1, "(I2)")
+    end if 
+    if ((indexers(TID)%fNf.ne.pgNfold).or.(indexers(TID)%fMr.neqv.pgMirror)) then 
+      io_real(1:2) = sngl(indexers(TID)%symErr)
+      call Message%WriteValue('   (point group symmetry not found in master pattern; power fractions violating'// &
+                              ' rotation/mirror : ', io_real, 2, "(2F8.4,')')")
+    end if 
+  end if 
 !$OMP END CRITICAL  
 
 !$OMP BARRIER
@@ -1512,22 +1538,25 @@ do j = jstart, jend ! loop over rows
     if(sinl%nregions.gt.1) then
       ma = maxval(pat32)
       mi = minval(pat32)
-      pat32 = ( (pat32 - mi) / (ma - mi) ) * 255.0 ! rescale from 0-255
+      if (ma.gt.mi) then 
+        pat32 = ( (pat32 - mi) / (ma - mi) ) * 255.0 ! rescale from 0-255
+      else
+        pat32 = 0.0   ! constant pattern
+      end if 
       pat = adhisteq(sinl%nregions, numsx, numsy, nint(pat32)) ! do AHE
     else
       pat = reshape(pat32, (/ numsx, numsy /) ) ! convert from vectorized to 2d (and float to double)
     endif
 
     ! index the pattern
-    ires = threadindexer%index(pat, dble(self%xpc), dble(self%ypc), sinl%refine) ! for now just use a single pattern center
+    ires = indexers(TID)%index(pat, dble(self%xpc), dble(self%ypc), sinl%refine) ! for now just use a single pattern center
     if (ROIselected.eqv..TRUE.) then 
-      ipos = i + (j-1) * sinl%ROImask(3)
+      ipos = (i-istart+1) + (j-jstart) * sinl%ROImask(3)
     else
       ipos = i + (j-1) * ipf_wd
     end if 
     quats(:,ipos) = ires%qu
     xcorr(  ipos) = ires%xc
-    write (*,*) ' quaternion : ', quats(:,ipos)
   enddo
   if (TID.eq.0) rcnt = rcnt + NUMTHREADS
 enddo
@@ -1539,14 +1568,19 @@ deallocate(patrow)
 if (TID.eq.0) call FFTWisdom%save(EMsoft)
 !$OMP END PARALLEL
 
+tstop = OMP_GET_WTIME() - tstart
+
+do i = 0, NUMTHREADS-1
+  call indexers(i)%destroy()
+end do
+deallocate(indexers)
+
 !=====================================================
 !=====================================================
 !=====================================================
 
 ! perform some timing stuff
-call CPU_TIME(tstop)
-tstop = tstop - tstart
-io_real(1) = float(sinl%nthread * totnumexpt) / tstop
+io_real(1) = real(dble(totnumexpt) / tstop)
 call Message%WriteValue(' Number of experimental patterns indexed per second : ',io_real,1,"(/,F10.2,/)")
 
 !=====================================================
@@ -1569,7 +1603,6 @@ deallocate(EBSDPat)
 
 !$OMP PARALLEL  DEFAULT(SHARED) PRIVATE(TID, i, j, kk, offset3, EBSDpat, patrow, pat, ipos, rcnt)
 
-NUMTHREADS = OMP_GET_NUM_THREADS()
 TID = OMP_GET_THREAD_NUM()
 allocate(EBSDPat(numsx, numsy))
 allocate(patrow(   L * ipf_wd))
@@ -1587,7 +1620,11 @@ do j = jstart, jend ! loop over rows
     do kk=1,numsy
         EBSDPat(1:numsx,kk) = patrow((i-1)*L+(kk-1)*numsx+1:(i-1)*L+kk*numsx)
     end do
-    ipos = i+(j-1)*ipf_wd
+    if (ROIselected.eqv..TRUE.) then 
+      ipos = (i-istart+1) + (j-jstart) * sinl%ROImask(3)
+    else
+      ipos = i + (j-1) * ipf_wd
+    end if 
     exptIQ(ipos) = sngl(computeEBSDIQ(numsx, numsy, EBSDPat, ksqarray, Jres, planf))
   end do
 enddo
@@ -1627,7 +1664,7 @@ if (sinl%datafile.ne.'undefined') then
   fname = trim(EMsoft%generateFilePath('EMdatapathname'))//trim(sinl%datafile)
   call DIFT%setfilename(fname)
   call DIFT%sphh5ebsd_writeFile(EMsoft, HDF, HDFnames, vendor, sinl, mcnl%xtalname, dstr, tstrb, ipar, fpar, self%sig, &
-                                xcorr, quats, exptIQ, progname, self%nmldeffile)
+                                xcorr, quats, exptIQ, progname, EMsoft%nmldeffile)
   call Message%printMessage(' Data stored in h5ebsd file : '//trim(sinl%datafile),"(A)")
 end if
 
