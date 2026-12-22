@@ -1512,7 +1512,7 @@ dictionaryloop: do ii = 1,cratio+1
      if (trim(DIFT%nml%indexingmode).eq.'dynamic') then
       call memth%alloc(binned, (/ binx,biny /), 'binned', TID=TID, initval = 0.0)
 
-!$OMP PARALLEL DO SCHEDULE(DYNAMIC) DEFAULT(SHARED) PRIVATE(qu,binned,quat,ro,iii,jj,ll,mm,pp,ierr,io_int, &
+!$OMP PARALLEL DO SCHEDULE(DYNAMIC) DEFAULT(SHARED) PRIVATE(qu,binned,quat,ro,eu,iii,jj,ll,mm,pp,ierr,io_int, &
 !$OMP& vlen, ma, mi, patternintd, patterninteger, patternad, imagedictflt, imagedictfltflip)
       do pp = 1,ppend(ii)  !Nd or MODULO(FZcnt,Nd)
        if (cancelled.eqv..FALSE.) then
@@ -2493,7 +2493,10 @@ dictionaryloop: do ii = 1,cratio+1
        if (verbose.eqv..TRUE.) call Message%WriteValue('','        GPU thread is idling')
     end if  ! ii.gt.1
 
-    ! call memth%dealloc(dicttranspose, 'dicttranspose', TID=0)
+! release the transposed dictionary; this private array is allocated in every dictionary cycle and is
+! not released automatically at the end of the parallel region, so without this the program leaks
+! Nd*correctsize reals per cycle (the GPU thread idles in the first cycle, hence the allocated() test)
+    if (allocated(dicttranspose)) call memth%dealloc(dicttranspose, 'dicttranspose', TID=0)
 
 !$OMP SECTION
     TID = OMP_GET_THREAD_NUM()
@@ -2512,7 +2515,7 @@ dictionaryloop: do ii = 1,cratio+1
  
       call memth%alloc(binned, (/ binx,biny /), 'binned', TID=TID, initval = 0.0)
 
-!$OMP PARALLEL DO SCHEDULE(DYNAMIC) DEFAULT(SHARED) PRIVATE(qu,binned,quat,ro,iii,jj,ll,mm,pp,ierr,io_int, &
+!$OMP PARALLEL DO SCHEDULE(DYNAMIC) DEFAULT(SHARED) PRIVATE(qu,binned,quat,ro,eu,iii,jj,ll,mm,pp,ierr,io_int, &
 !$OMP& vlen, ma, mi, patternintd, patterninteger, patternad, imagedictflt, imagedictfltflip, dindex) 
 
 
@@ -3338,7 +3341,7 @@ end subroutine OSMDIdriver
 
 !       call memth%alloc(binned, (/ binx,biny /), 'binned', TID=TID, initval = 0.0)
 
-! !$OMP PARALLEL DO SCHEDULE(DYNAMIC) DEFAULT(SHARED) PRIVATE(qu,binned,quat,ro,iii,jj,ll,mm,pp,ierr,io_int, &
+! !$OMP PARALLEL DO SCHEDULE(DYNAMIC) DEFAULT(SHARED) PRIVATE(qu,binned,quat,ro,eu,iii,jj,ll,mm,pp,ierr,io_int, &
 ! !$OMP& vlen, ma, mi, patternintd, patterninteger, patternad, imagedictflt, imagedictfltflip)
 !       do pp = 1,ppend(ii)  !Nd or MODULO(FZcnt,Nd)
 !          binned = 0.0

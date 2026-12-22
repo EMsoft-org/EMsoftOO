@@ -1886,6 +1886,37 @@ res = (/ tr * self%xyd(1), tr * self%xyd(2), -Radius + q/(2.D0*Radius) /)
 end function LambertInverseDouble
 
 !--------------------------------------------------------------------------
+recursive subroutine LambertInterpolationWarning(dc, scl, caller)
+!DEC$ ATTRIBUTES DLLEXPORT :: LambertInterpolationWarning
+
+  !! author: MDG
+  !! version: 1.0
+  !! date: 12/19/26
+  !!
+  !! print the warning for LambertgetInterpolation[Single|Double]; kept in a separate routine
+  !! so that the IO_T object (which has a FINAL procedure) is only created when needed
+
+use mod_io
+
+real(kind=sgl),INTENT(IN)           :: dc(3)
+ !! direction cosines
+real(kind=sgl),INTENT(IN)           :: scl
+ !! scale parameter for square Lambert projection
+character(*),INTENT(IN)             :: caller
+ !! name of the calling routine
+
+type(IO_T)                          :: Message
+real(kind=sgl)                      :: io_real(3)
+
+io_real(1:3) = dc
+call Message%WriteValue('input direction cosines : ', io_real, 3)
+io_real(1) = scl
+call Message%WriteValue('input scale factor      : ', io_real, 1)
+call Message%printWarning( caller, (/'Something went wrong during interpolation...'/) )
+
+end subroutine LambertInterpolationWarning
+
+!--------------------------------------------------------------------------
 recursive subroutine LambertgetInterpolationSingle(dc, scl, npx, npy, nix, niy, nixp, niyp, dx, dy, dxm, dym, swap)
 !DEC$ ATTRIBUTES DLLEXPORT :: LambertgetInterpolationSingle
 
@@ -1895,8 +1926,6 @@ recursive subroutine LambertgetInterpolationSingle(dc, scl, npx, npy, nix, niy, 
   !!
   !! take direction cosines and return all parameters for square Lambert interpolation, single precision
   !! this piece of code replaces code that occurred many times in various programs
-
-use mod_io
 
 real(kind=sgl),INTENT(IN)           :: dc(3)
  !! direction cosines
@@ -1925,21 +1954,36 @@ real(kind=sgl),INTENT(OUT)          :: dym
 logical,INTENT(IN),OPTIONAL         :: swap
  !! sometimes we need to swap the x and y coordinates (OPTIONAL)
 
-type(Lambert_T)                     :: Lambert
-type(IO_T)                          :: Message
-real(kind=sgl)                      :: xy(2), x, io_real(3)
-integer(kind=irg)                   :: istat
+real(kind=sgl)                      :: xy(2), x, q
+real(kind=sgl),parameter            :: eps = 1.0E-6
+
+! NOTE: this routine is called once per detector pixel from inside OpenMP parallel loops.
+! It must not declare any local variable of a type with a FINAL procedure (Lambert_T, IO_T):
+! the run-time finalization of such locals on every call does not scale across threads
+! (Intel ifx), which made EMDI slower with more threads. The projection is therefore done
+! inline here (same arithmetic as Lambert2DSquareInverse), and the warning lives in a
+! separate routine.
 
 ! Lambert sphere to square transformation
-Lambert = Lambert_T( xyz=dc )
-istat = Lambert2DSquareInverseSingle(Lambert, xy)
-if (istat .ne. 0) then
-  io_real(1:3) = dc
-  call Message%WriteValue('input direction cosines : ', io_real, 3)
-  io_real(1) = scl
-  call Message%WriteValue('input scale factor      : ', io_real, 1)
-  call Message%printWarning( 'LambertgetInterpolationSingle', (/'Something went wrong during interpolation...'/) )
+! check to make sure that the input point lies on the unit sphere
+if (abs(1.0-sum(dc**2)).gt.eps) then
+  xy = (/ 0.0, 0.0 /)
+  call LambertInterpolationWarning(dc, scl, 'LambertgetInterpolationSingle')
+else
+! intercept the points (0,0,+-1)
+  if (abs(dc(3)).eq.1.0) then
+    xy = (/ 0.0, 0.0 /)
+  else
+    if (abs(dc(2)).le.abs(dc(1))) then
+      q = abs(dc(1))/dc(1) * sqrt(2.0*(1.0-abs(dc(3))))
+      xy = (/ q * sngl(LPs%sPi2), q * atan(dc(2)/dc(1))/sngl(LPs%sPi2) /)
+    else
+      q = abs(dc(2))/dc(2) * sqrt(2.0*(1.0-abs(dc(3))))
+      xy = (/  q * atan(dc(1)/dc(2))/sngl(LPs%sPi2), q * sngl(LPs%sPi2) /)
+    end if
+  end if
 end if
+xy = xy / sngl(LPs%sPio2)
 xy = scl * xy
 
 if (present(swap)) then
@@ -1976,7 +2020,6 @@ recursive subroutine LambertgetInterpolationDouble(dc, scl, npx, npy, nix, niy, 
   !! take direction cosines and return all parameters for square Lambert interpolation, double precision
   !! this piece of code replaces code that occurred many times in various programs
 
-use mod_io
 
 real(kind=dbl),INTENT(IN)           :: dc(3)
  !! direction cosines
@@ -2005,21 +2048,31 @@ real(kind=dbl),INTENT(OUT)          :: dym
 logical,INTENT(IN),OPTIONAL         :: swap
  !! sometimes we need to swap the x and y coordinates (OPTIONAL)
 
-type(Lambert_T)                     :: Lambert
-type(IO_T)                          :: Message
-real(kind=dbl)                      :: xy(2), x, io_real(3)
-integer(kind=irg)                   :: istat
+real(kind=dbl)                      :: xy(2), x, q
+real(kind=dbl),parameter            :: eps = 1.0D-12
+
+! NOTE: no local variables of a type with a FINAL procedure here; see LambertgetInterpolationSingle
 
 ! Lambert sphere to square transformation
-Lambert = Lambert_T( xyzd=dc )
-istat = Lambert2DSquareInverseDouble(Lambert, xy)
-if (istat .ne. 0) then
-  io_real(1:3) = dc
-  call Message%WriteValue('input direction cosines : ', io_real, 3)
-  io_real(1) = scl
-  call Message%WriteValue('input scale factor      : ', io_real, 1)
-  call Message%printWarning( 'LambertgetInterpolationDouble', (/'Something went wrong during interpolation...'/) )
+! check to make sure that the input point lies on the unit sphere
+if (dabs(1.D0-sum(dc**2)).gt.eps) then
+  xy = (/ 0.D0, 0.D0 /)
+  call LambertInterpolationWarning(sngl(dc), sngl(scl), 'LambertgetInterpolationDouble')
+else
+! intercept the points (0,0,+-1)
+  if (dabs(dc(3)).eq.1.D0) then
+    xy = (/ 0.D0, 0.D0 /)
+  else
+    if (dabs(dc(2)).le.dabs(dc(1))) then
+      q = dabs(dc(1))/dc(1) * dsqrt(2.D0*(1.D0-dabs(dc(3))))
+      xy = (/ q * LPs%sPi2, q * datan(dc(2)/dc(1))/LPs%sPi2 /)
+    else
+      q = dabs(dc(2))/dc(2) * dsqrt(2.D0*(1.D0-dabs(dc(3))))
+      xy = (/  q * datan(dc(1)/dc(2))/LPs%sPi2, q * LPs%sPi2 /)
+    end if
+  end if
 end if
+xy = xy / LPs%sPio2
 xy = scl * xy
 
 if (present(swap)) then
