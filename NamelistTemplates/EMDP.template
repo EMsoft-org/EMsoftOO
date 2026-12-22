@@ -1,0 +1,49 @@
+ &DPlist
+! template file for the EMDP program
+
+! name of crystal structure file 
+ xtalname = 'undefined',
+! output pattern (tiff file)
+ tifffile = 'undefined', 
+! output HDF5 file
+ outname = 'undefined',
+
+! 'vector' for direction indices, 'Euler' for Bunge Euler angles
+ kdefinition = 'vector',
+! kvector components
+ kvector = 0.D0, 0.D0, 1.D0,
+! Euler angles (degrees)
+ EulerAngles = 0.D0, 0.D0, 0.D0,
+! accelerating voltage [kV]
+ Voltage = 20.D0,
+! sample tilt angle [degrees]
+ sigma = 70.D0,
+! smallest d-spacing to include [nm]
+ dmin = 0.05D0,
+! thickness [nm]
+ thickness = 100.D0,
+! CameraLength [nm] (used for TEM patterns)
+ CameraLength = 1000.D0,
+! weight parameter for Gaussian diffraction spots
+ Gaussianw = 1.D0, 
+! number of pattern pixels
+ npx = 640,
+ npy = 480,
+! number of HOLZ layers to take into account
+ nHOLZ = 2,
+!
+! The following parameters are used for EBSD geometry
+!
+! distance sample-detector [microns]
+ L = 16000.D0,
+! detector pixel size [microns]
+ delta = 50.D0,
+! pattern center x [pixels]
+ xpc = 0.D0,
+! pattern center y [pixels]
+ ypc = 0.D0,
+! detector tilt angle [degrees]
+ thetac = 10.D0,
+! number of parallel threads to use
+ nthreads = 1,
+ /
