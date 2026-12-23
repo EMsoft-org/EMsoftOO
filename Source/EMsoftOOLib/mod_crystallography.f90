@@ -2232,6 +2232,8 @@ recursive subroutine calcTheoreticalDensity(self, Z2percent)
   !! date: 01/07/20
   !!
   !! compute the theoretical density as well as average Z and A
+  !!
+  !! corrected for proper weighing [teixeiraca, 12/23/26]
 
 use mod_global
 
@@ -2243,19 +2245,21 @@ real(kind=sgl),OPTIONAL,INTENT(OUT),allocatable :: Z2percent(:)
  !! optional array with percentages of Z^2 values for each general atom type
 
 real(kind=sgl),allocatable                      :: Z2list(:)
-real(kind=dbl)                                  :: AW, Z
+real(kind=dbl)                                  :: AW, Z, occsum
 integer(kind=irg)                               :: i
 
 ! compute the total atomic weight for the unit cell (g/mol)
 ! also compute the total atomic number
 AW = 0.D0
 Z = 0.D0
+occsum = 0.D0
 do i = 1, self % ATOM_ntype
-  AW = AW + self%numat(i) * ATOM_weights(self % ATOM_type(i)) * self % ATOM_pos(i,4)
-  Z = Z + self%numat(i) * float(self % ATOM_type(i))
+  AW = AW + self%numat(i) * ATOM_weights(self%ATOM_type(i)) * self%ATOM_pos(i,4)
+  Z = Z + self%numat(i) * real(self%ATOM_type(i), kind=sgl) * self%ATOM_pos(i,4)
+  occsum = occsum + self%numat(i) * self%ATOM_pos(i,4)
 end do
-self%avA = AW/sum( self%numat(1:self % ATOM_ntype) * self%ATOM_pos(1:self%ATOM_ntype,4) )
-self%avZ = Z/dble(sum( self%numat(1:self % ATOM_ntype) ))
+self%avA = AW / occsum
+self%avZ = Z / occsum
 
 ! and compute the density in gram/centimeter^3
 self%density = AW / (self % vol * 1.D-21 * cAvogadro)

@@ -864,11 +864,11 @@ integer(kind=irg)                  :: isym,i,j,ik,npy,ipx,ipy,ipz,debug,iE,izz, 
                            istat,gzero,ic,ip,ikk, totstrong, totweak, jh, ierr, nix, niy, nixp, niyp     ! counters
 real(kind=dbl)          :: tpi,Znsq, kkl, DBWF, kin, delta, h, lambda, omtl, srt, dc(3), xy(2), edge, scl, tmp, dx, dxm, dy, dym, &
                            kkk(3), sxy(2) !
-real(kind=sgl)          :: io_real(5), selE, kn, FN(3), tstop, nabsl, etotal, density, Ze, at_wt, bp(4)
+real(kind=sgl)          :: io_real(5), selE, kn, FN(3), tstop, nabsl, etotal, density, Ze, at_wt, bp(4), occnorm
 real(kind=sgl),allocatable      :: EkeVs(:), svals(:), auxNH(:,:,:,:), auxSH(:,:,:,:), Z2percent(:)  ! results
 real(kind=sgl),allocatable      :: mLPNH(:,:,:,:), mLPSH(:,:,:,:), masterSPNH(:,:,:), masterSPSH(:,:,:)
 integer(kind=irg),allocatable   :: accum_z(:,:,:,:)
-real(kind=dbl),allocatable      :: SGrecip(:,:,:), SGdirec(:,:,:)
+real(kind=dbl),allocatable      :: SGrecip(:,:,:), SGdirec(:,:,:), Apos(:,:)
 real(kind=dbl),allocatable      :: LegendreArray(:), upd(:), diagonal(:)
 complex(kind=dbl)               :: czero
 complex(kind=dbl),allocatable   :: Lgh(:,:), Sgh(:,:,:)
@@ -1562,6 +1562,8 @@ write (*,*) 'using kvector transform rule'
 ! set the number of OpenMP threads
   call OMP_setNThreads(emnl%nthreads)
 
+  Apos = cell%getAsymPosData()
+
 ! use OpenMP to run on multiple cores ...
 !$OMP PARALLEL COPYIN(Diff) &
 !$OMP& PRIVATE(DynMat,Sgh,Lgh,ik,FN,TID,kn,ipx,ipy,ipz,ix,iequiv,nequiv,reflist,firstw) &
@@ -1635,7 +1637,8 @@ write (*,*) 'using kvector transform rule'
      do ix=1,numset
        svals(ix) = real(sum(Lgh(1:nns,1:nns)*Sgh(1:nns,1:nns,ix)))
      end do
-     svals = svals/float(sum(nat(1:numset)))
+     occnorm = sum(real(nat(1:numset),kind=sgl) * real(Apos(1:numset,4),kind=sgl))
+     svals = svals / occnorm
 
 ! and store the resulting svals values, applying point group symmetry where needed.
 ! If we are using the Hall space groups, then we need to compute the indices directly
