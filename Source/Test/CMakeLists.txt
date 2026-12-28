@@ -58,6 +58,7 @@ if(EMsoftOO_ENABLE_HDF5_SUPPORT)
     MODkvectors
     MODcolorspace
     MODKR
+    MODLambert
     MODproductgrid
   )
 
