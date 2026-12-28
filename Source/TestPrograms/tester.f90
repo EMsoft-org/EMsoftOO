@@ -50,8 +50,11 @@ real(kind=dbl)            :: L, a, b, c, d, alpha, x,y,z, ord, st, ct, MM(4,4), 
 ! type(IPFmap_T)              :: IPFmap
 
 ! real(kind=real64)           :: h_in(3), h_out(3)
-! type(q_T)                   :: q
-! type(e_T)                   :: eu
+type(q_T)                   :: qu
+type(e_T)                   :: eu
+type(a_T)                   :: ax
+type(c_T)                   :: cu
+
 ! type(Quaternion_T)          :: qu
 
 ! integer(kind=irg)           :: offsets(3,12), pgnum, Nexp, Pm 
@@ -140,6 +143,18 @@ integer(kind=irg)           :: nx, ny, i, j , k
 integer(kind=irg)   :: exptnumsx, exptnumsy, numsx, numsy, bin, bi, bj, start_i, end_i, start_j, end_j
 real(kind=sgl)      :: bin2
 real(kind=sgl),allocatable :: imageexpt(:), pattern(:,:), binned(:,:), binned1D(:)
+
+call setRotationPrecision('d')
+
+eu = e_T( edinp = (/ 67.5D0*dtor, 180.D0*dtor, 0.D0 /))
+qu = eu%eq()
+call qu%q_print( ' quaternion ')
+ax = qu%qa()
+call ax%a_print( ' axis angle ')
+cu = ax%ac()
+call cu%c_print( ' cubochoric ')
+qu = cu%cq()
+call qu%q_print( ' resulting quaternion ')
 
 
 ! exptnumsx = 4
@@ -625,185 +640,185 @@ real(kind=sgl),allocatable :: imageexpt(:), pattern(:,:), binned(:,:), binned1D(
 
 
 
-L = 1000.D0 ! 1000.D0 
-thetac = 0.D0
-sigma = 70.D0
-ct = cos(thetac*dtor)
-st = sin(thetac*dtor)
-a = 0.D0 
-b = ct
-c = st
-d = L
+! L = 1000.D0 ! 1000.D0 
+! thetac = 0.D0
+! sigma = 70.D0
+! ct = cos(thetac*dtor)
+! st = sin(thetac*dtor)
+! a = 0.D0 
+! b = ct
+! c = st
+! d = L
 
-call PGA3D_initialize()
+! call PGA3D_initialize()
 
-! test moving a line through two points to the origin
-mv_line = point(-10.D0,10.D0,0.D0).vee.point(+10D0,10.D0,0.D0)
-call mv_line%log( ' original line ')
-mv_line = (mv_line.inner.point(0.D0,0.D0,0.D0))*point(0.D0,0.D0,0.D0)
-call mv_line%log( ' translated line ')
+! ! test moving a line through two points to the origin
+! mv_line = point(-10.D0,10.D0,0.D0).vee.point(+10D0,10.D0,0.D0)
+! call mv_line%log( ' original line ')
+! mv_line = (mv_line.inner.point(0.D0,0.D0,0.D0))*point(0.D0,0.D0,0.D0)
+! call mv_line%log( ' translated line ')
 
-mv = point(0.D0,0.D0,0.D0).vee.point(1.D0,1.D0,1.D0)
-call mv%log( ' distance ' )
-write (*,*) ' norm = ', mv%norm()
+! mv = point(0.D0,0.D0,0.D0).vee.point(1.D0,1.D0,1.D0)
+! call mv%log( ' distance ' )
+! write (*,*) ' norm = ', mv%norm()
 
-mv_plane = plane(a,b,c,d)
-mv_plane = mv_plane%normalized()
-call mv_plane%log(' Detector plane multivector ')
+! mv_plane = plane(a,b,c,d)
+! mv_plane = mv_plane%normalized()
+! call mv_plane%log(' Detector plane multivector ')
 
-do i=1,5
-    mv_pp = point(0.D0,-200.D0 + 100.D0*i ,0.D0)
-    mv_pp = mv_pp%normalized()
-    ! mv_pp = (mv_plane * mv_pp).inner.E0123
-    mv_pp = (mv_plane.vee.mv_pp)
-    call mv_pp%log( ' distance multivector : ' )
-    d = mv_pp%norm()
-    write (*,*) ' distance from origin to plane = ', d
-end do
-d = L
-mv_pp = point(1.D0, 1.D0, 1.D0, ideal=.TRUE.)
-call mv_pp%log(' ideal point : ')
-mv_line = mv_pp.vee.point(0.D0,0.D0,0.D0) ! .vee.mv_pp 
-call mv_line%log(' line from origin ')
-pt = (mv_line.wedge.plane(a,b,c,d))
-pt = pt%normalized()
-call pt%log(' intersection point ')
-stop
+! do i=1,5
+!     mv_pp = point(0.D0,-200.D0 + 100.D0*i ,0.D0)
+!     mv_pp = mv_pp%normalized()
+!     ! mv_pp = (mv_plane * mv_pp).inner.E0123
+!     mv_pp = (mv_plane.vee.mv_pp)
+!     call mv_pp%log( ' distance multivector : ' )
+!     d = mv_pp%norm()
+!     write (*,*) ' distance from origin to plane = ', d
+! end do
+! d = L
+! mv_pp = point(1.D0, 1.D0, 1.D0, ideal=.TRUE.)
+! call mv_pp%log(' ideal point : ')
+! mv_line = mv_pp.vee.point(0.D0,0.D0,0.D0) ! .vee.mv_pp 
+! call mv_line%log(' line from origin ')
+! pt = (mv_line.wedge.plane(a,b,c,d))
+! pt = pt%normalized()
+! call pt%log(' intersection point ')
+! stop
 
-mv_e0 = PGA3D_T( 1.D0, 1 )
-mv_e0123 = PGA3D_T(1.D0, 15)
-call mv_e0%log(' e0 : ')
-call mv_e0123%log(' e0123 : ')
+! mv_e0 = PGA3D_T( 1.D0, 1 )
+! mv_e0123 = PGA3D_T(1.D0, 15)
+! call mv_e0%log(' e0 : ')
+! call mv_e0123%log(' e0123 : ')
 
-mv_detectornormal = mv_e0 * mv_plane
-call mv_detectornormal%log(' plane normal ')
+! mv_detectornormal = mv_e0 * mv_plane
+! call mv_detectornormal%log(' plane normal ')
 
-! mv_sampleplane = plane(a,-sin(sigma*dtor),cos(sigma*dtor),0.D0)
-mv_sampleplane = plane(0.D0,0.D0,1.D0,0.D0) ! in the sample reference frame
-mv_sampleplane = mv_sampleplane%normalized()
-call mv_sampleplane%log(' Sample plane multivector ')
-mv_samplenormal = mv_e0 * mv_sampleplane
-call mv_samplenormal%log(' sample plane normal ')
+! ! mv_sampleplane = plane(a,-sin(sigma*dtor),cos(sigma*dtor),0.D0)
+! mv_sampleplane = plane(0.D0,0.D0,1.D0,0.D0) ! in the sample reference frame
+! mv_sampleplane = mv_sampleplane%normalized()
+! call mv_sampleplane%log(' Sample plane multivector ')
+! mv_samplenormal = mv_e0 * mv_sampleplane
+! call mv_samplenormal%log(' sample plane normal ')
 
-mv_line = line(1.D0,0.D0,0.D0)
-rotor1 = rotor(sigma*dtor, mv_line)
-mv_line = line(0.D0,0.D0,1.D0)
-rotor2 = rotor(-cPi*0.5D0 , mv_line)
-call rotor1%log(' rotor 1 components ')
-call rotor2%log(' rotor 2 components ')
-fullrotor = rotor2 * rotor1
-call fullrotor%log(' combined rotor ')
+! mv_line = line(1.D0,0.D0,0.D0)
+! rotor1 = rotor(sigma*dtor, mv_line)
+! mv_line = line(0.D0,0.D0,1.D0)
+! rotor2 = rotor(-cPi*0.5D0 , mv_line)
+! call rotor1%log(' rotor 1 components ')
+! call rotor2%log(' rotor 2 components ')
+! fullrotor = rotor2 * rotor1
+! call fullrotor%log(' combined rotor ')
 
-write (*,*) ' ----> TRY A POINT FIRST '
-pt = point(1.D0,0.D0,0.D0).sandwich.fullrotor
-call pt%log(' rotated point (1,0,0) ')
+! write (*,*) ' ----> TRY A POINT FIRST '
+! pt = point(1.D0,0.D0,0.D0).sandwich.fullrotor
+! call pt%log(' rotated point (1,0,0) ')
 
-write (*,*) ' [100] in sample coordinates '
-pt = line(1.D0,0.D0,0.D0).sandwich.fullrotor
-call pt%log(' rotated [100] ')
+! write (*,*) ' [100] in sample coordinates '
+! pt = line(1.D0,0.D0,0.D0).sandwich.fullrotor
+! call pt%log(' rotated [100] ')
 
-write (*,*) ' [010] in sample coordinates '
-pt = line(0.D0,1.D0,0.D0).sandwich.fullrotor
-call pt%log(' rotated [010] ')
+! write (*,*) ' [010] in sample coordinates '
+! pt = line(0.D0,1.D0,0.D0).sandwich.fullrotor
+! call pt%log(' rotated [010] ')
 
-write (*,*) ' [001] in sample coordinates '
-pt = line(0.D0,0.D0,1.D0).sandwich.fullrotor
-call pt%log(' rotated [001] ')
+! write (*,*) ' [001] in sample coordinates '
+! pt = line(0.D0,0.D0,1.D0).sandwich.fullrotor
+! call pt%log(' rotated [001] ')
 
-write (*,*) ' [101] in sample coordinates '
-! mv_line = line(0.D0, -(cos(sigma*dtor)+sin(sigma*dtor)), cos(sigma*dtor)-sin(sigma*dtor))
-mv_line = line(1.D0,0.D0,1.D0)
+! write (*,*) ' [101] in sample coordinates '
+! ! mv_line = line(0.D0, -(cos(sigma*dtor)+sin(sigma*dtor)), cos(sigma*dtor)-sin(sigma*dtor))
+! mv_line = line(1.D0,0.D0,1.D0)
+! ! mv_line = mv_line%normalized()
+! ! pt = (line(1.D0,0.D0,1.D0)*mv_e0123).sandwich.fullrotor
+! pt = line(1.D0,0.D0,1.D0).sandwich.fullrotor
+! call pt%log(' rotated [101] ')
+
+
+! ! next we construct the translator
+! mv_T = PGA3D_T( 1.D0, 0 )
+! do i=5,7
+!   a = mv_detectornormal%getcomp(i) * L * 0.5D0 
+!   ! if ((i.eq.5).or.(i.eq.7)) then 
+!   !     call mv_T%setcomp( -a, i )
+!   !   else
+!       call mv_T%setcomp( a, i )
+!   ! end if 
+! end do 
+! call mv_T%log(' translator ')
+
+! ! pick a point in the plane
+! ! pt = point( 0.D0, -L, 100.D0 )
+! pt = point( 0.D0, -L/ct, 0.D0 )
+! pt = pt%normalized()
+! call pt%log(' original point ')
+! mv_pp = (mv_plane * pt).inner.mv_e0123
+! call mv_pp%log( ' point in plane ? ')
+! a = mv_pp%getcomp(15)
+! write (*,*) ' distance point to plane = ', a
+
+! write (*,*) ' b, c, d = ', 0.D0, b, c, d 
+! write (*,*) ' x, y, z = ',0.D0, -L/ct, 0.D0 
+! write (*,*) 'left hand side = ', b*(-L/ct)+d
+! ! and translate it
+! mv_pp = pt.sandwich.mv_T
+! ! mv_pp = mv_T.sandwich.pt
+! call mv_pp%log(' translated point ')
+
+! mv_line = line(1.D0,0.D0,0.D0)
+! rotor1 = rotor(-thetac*dtor, mv_line)
+! pt = mv_pp.sandwich.rotor1
+! call rotor1%log(' rotor components ')
+! call pt%log(' undoing the detector tilt ')
+
+! ! next we test the point inside cone code
+! mv_pp = point(0.D0, 0.D0, 100.D0)
+! pt = point(0.D0,-100.D0,0.D0)
+! mv_line = mv_pp.vee.pt ! cone axis
 ! mv_line = mv_line%normalized()
-! pt = (line(1.D0,0.D0,1.D0)*mv_e0123).sandwich.fullrotor
-pt = line(1.D0,0.D0,1.D0).sandwich.fullrotor
-call pt%log(' rotated [101] ')
+! call mv_line%log( ' center line ')
 
+! a = cos(cPi/6.D0)
+! do i=1,30 
+!   pt = mv_pp.vee.point(0.D0,-100.D0, 100.D0 - (i-1)* 20.D0)
+!   pt = pt%normalized()
+!   pt = pt.inner.mv_line
+!   b = pt%getcomp(0)
+!   if (abs(b).gt.a) then 
+!     write (*,*) ' point is inside ',a,b,100.D0 - (i-1)* 20.D0
+!   else
+!     write (*,*) ' point is outside ',a,b,100.D0 - (i-1)* 20.D0
+!   end if 
+! end do 
 
-! next we construct the translator
-mv_T = PGA3D_T( 1.D0, 0 )
-do i=5,7
-  a = mv_detectornormal%getcomp(i) * L * 0.5D0 
-  ! if ((i.eq.5).or.(i.eq.7)) then 
-  !     call mv_T%setcomp( -a, i )
-  !   else
-      call mv_T%setcomp( a, i )
-  ! end if 
-end do 
-call mv_T%log(' translator ')
+! write (*,*) ' ---> rectangle check'
 
-! pick a point in the plane
-! pt = point( 0.D0, -L, 100.D0 )
-pt = point( 0.D0, -L/ct, 0.D0 )
-pt = pt%normalized()
-call pt%log(' original point ')
-mv_pp = (mv_plane * pt).inner.mv_e0123
-call mv_pp%log( ' point in plane ? ')
-a = mv_pp%getcomp(15)
-write (*,*) ' distance point to plane = ', a
+! ! intersection with rectangle 
+! BB = point(0.D0,-100.D0,0.D0)
+! call BB%log( ' BB ' )
 
-write (*,*) ' b, c, d = ', 0.D0, b, c, d 
-write (*,*) ' x, y, z = ',0.D0, -L/ct, 0.D0 
-write (*,*) 'left hand side = ', b*(-L/ct)+d
-! and translate it
-mv_pp = pt.sandwich.mv_T
-! mv_pp = mv_T.sandwich.pt
-call mv_pp%log(' translated point ')
+! ! generate the infinite plane in which the detector lies
+! mv_u = point(1.D0,0.D0,0.D0,ideal=.TRUE.)
+! mv_w = point(0.D0,0.D0,1.D0,ideal=.TRUE.)
+! Prect = BB.vee.mv_u.vee.mv_w
+! call Prect%log(' Prect ')
 
-mv_line = line(1.D0,0.D0,0.D0)
-rotor1 = rotor(-thetac*dtor, mv_line)
-pt = mv_pp.sandwich.rotor1
-call rotor1%log(' rotor components ')
-call pt%log(' undoing the detector tilt ')
-
-! next we test the point inside cone code
-mv_pp = point(0.D0, 0.D0, 100.D0)
-pt = point(0.D0,-100.D0,0.D0)
-mv_line = mv_pp.vee.pt ! cone axis
-mv_line = mv_line%normalized()
-call mv_line%log( ' center line ')
-
-a = cos(cPi/6.D0)
-do i=1,30 
-  pt = mv_pp.vee.point(0.D0,-100.D0, 100.D0 - (i-1)* 20.D0)
-  pt = pt%normalized()
-  pt = pt.inner.mv_line
-  b = pt%getcomp(0)
-  if (abs(b).gt.a) then 
-    write (*,*) ' point is inside ',a,b,100.D0 - (i-1)* 20.D0
-  else
-    write (*,*) ' point is outside ',a,b,100.D0 - (i-1)* 20.D0
-  end if 
-end do 
-
-write (*,*) ' ---> rectangle check'
-
-! intersection with rectangle 
-BB = point(0.D0,-100.D0,0.D0)
-call BB%log( ' BB ' )
-
-! generate the infinite plane in which the detector lies
-mv_u = point(1.D0,0.D0,0.D0,ideal=.TRUE.)
-mv_w = point(0.D0,0.D0,1.D0,ideal=.TRUE.)
-Prect = BB.vee.mv_u.vee.mv_w
-call Prect%log(' Prect ')
-
-do i=0,10
-! generate a line from the origin in a certain direction
-    mv_line = point(0.D0,0.D0,0.D0).vee.point(0.D0,cos(i*cPi/20.D0),-sin(i*cPi/20.D0), ideal=.TRUE.)
-    call mv_line%log( ' line ')
-    pt = mv_line.wedge.Prect
-    pt = pt - BB
-    pt = pt.muls.(1.D0/pt%getcomp(14))
-    call pt%log( ' point in plane ' )
-! extract coordinates and perform standard dot product
-    call getpoint( pt, x, y, z )
-    call getpoint( mv_u, ux, uy, uz )
-    call getpoint( mv_w, wx, wy, wz )
-    pdotu = ux*x+uy*y+uz*z 
-    pdotw = wx*x+wy*y+wz*z 
-    write (*,*) pdotu, pdotw
-    write (*,*) ' '
-end do
+! do i=0,10
+! ! generate a line from the origin in a certain direction
+!     mv_line = point(0.D0,0.D0,0.D0).vee.point(0.D0,cos(i*cPi/20.D0),-sin(i*cPi/20.D0), ideal=.TRUE.)
+!     call mv_line%log( ' line ')
+!     pt = mv_line.wedge.Prect
+!     pt = pt - BB
+!     pt = pt.muls.(1.D0/pt%getcomp(14))
+!     call pt%log( ' point in plane ' )
+! ! extract coordinates and perform standard dot product
+!     call getpoint( pt, x, y, z )
+!     call getpoint( mv_u, ux, uy, uz )
+!     call getpoint( mv_w, wx, wy, wz )
+!     pdotu = ux*x+uy*y+uz*z 
+!     pdotw = wx*x+wy*y+wz*z 
+!     write (*,*) pdotu, pdotw
+!     write (*,*) ' '
+! end do
 
 
 ! d = 30.0*dtor   ! opening angle of the cone
