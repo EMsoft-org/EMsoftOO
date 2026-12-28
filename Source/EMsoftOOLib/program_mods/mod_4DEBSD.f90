@@ -1925,12 +1925,13 @@ end if
 ! [9/1/26: start testruns]
 if (ROIselected.eqv..TRUE.) then
   call mem%alloc(VDimage, (/ (2*nml%NGrid+1)*nml%ROI(3), (2*nml%NGrid+1)*nml%ROI(4) /), 'VDimage')
+  call mem%alloc(exppatarray, (/ patsz * nml%ROI(3) /), 'exppatarray')
 else
   call mem%alloc(VDimage, (/ (2*nml%NGrid+1)*nml%ipf_wd, (2*nml%NGrid+1)*nml%ipf_ht /), 'VDimage')
+  call mem%alloc(exppatarray, (/ patsz * nml%ipf_wd /), 'exppatarray')
 end if
 call mem%alloc(VDmask, (/ nml%VDsize, nml%VDsize /), 'VDmask')
 call mem%alloc(VDmaskd, (/ nml%VDsize, nml%VDsize /), 'VDmaskd')
-call mem%alloc(exppatarray, (/ patsz * nml%ipf_wd /), 'exppatarray')
 call mem%alloc(mask, (/ nml%VDsize, nml%VDsize /), 'mask', initval=0.0)
 
 ! make the mask according to the virtual detector type 
@@ -2197,16 +2198,26 @@ else
 end if 
 
 ! read rows of patterns and plug the proper pixels into the montage
-  dims3 = (/ binx, biny, nml%ipf_wd /)
+  if (ROIselected.eqv..TRUE.) then 
+    dims3 = (/ binx, biny, nml%ROI(3) /)
+  else
+    dims3 = (/ binx, biny, nml%ipf_wd /)
+  end if
 
   do iii = iiistart,iiiend
-    offset3 = (/ 0, 0, (iii-1)*nml%ipf_wd /)
+    if (ROIselected.eqv..TRUE.) then
+      offset3 = (/ 0, 0, (iii-iiistart)*nml%ROI(3) /)
+    else
+      offset3 = (/ 0, 0, (iii-1)*nml%ipf_wd /)
+    end if 
     if (ROIselected.eqv..TRUE.) then
       if ( (itype.eq.4) .or. (itype.eq.6) .or. (itype.eq.7) .or. (itype.eq.8) .or. (itype.eq.11) ) then
-        call VT%getExpPatternRow(iii, nml%ipf_wd, patsz, L, dims3, offset3, exppatarray, nml%ROI, &
+!       call VT%getExpPatternRow(iii, nml%ipf_wd, patsz, L, dims3, offset3, exppatarray, nml%ROI, &
+        call VT%getExpPatternRow(iii, nml%ROI(3), patsz, L, dims3, offset3, exppatarray, &
                                  HDFstrings=nml%HDFstrings, HDF=HDF2)
       else
-        call VT%getExpPatternRow(iii, nml%ipf_wd, patsz, L, dims3, offset3, exppatarray, nml%ROI)
+!       call VT%getExpPatternRow(iii, nml%ipf_wd, patsz, L, dims3, offset3, exppatarray, nml%ROI)
+        call VT%getExpPatternRow(iii, nml%ROI(3), patsz, L, dims3, offset3, exppatarray, nml%ROI)
       end if
     else
       if ( (itype.eq.4) .or. (itype.eq.6) .or. (itype.eq.7) .or. (itype.eq.8) .or. (itype.eq.11) ) then
@@ -2218,6 +2229,13 @@ end if
     end if
     if (allocated(Pat)) deallocate(Pat)
     allocate( Pat(binx,biny) ) 
+! write(*,*) iii, offset3, maxval(exppatarray), maxloc(exppatarray)
+
+! if (iii.eq.iiistart+10) then 
+!   open(30,file='testarray.data',status='unknown',form='unformatted')
+!   write (30) exppatarray
+!   close(30,status='keep')
+! end if 
 
 ! the VDpositions array lists the 1D positions of the virtual detector array pixels
 ! and can be used directly as an index into the exppatarray, accounting for the patsz
@@ -2233,7 +2251,10 @@ end if
         do ii= 1, numpatx ! in the VDpositions array
           if (ROIselected.eqv..TRUE.) then
             VDpx = nml%ROI(3) * (ii-1) + j-jjstart+1
-            VDpy = nml%ROI(4) * (jj-1) + iii
+            VDpy = nml%ROI(4) * (jj-1) + iii-iiistart+1
+            if (iii.eq.iiistart) then 
+write (*,*) ii, jj, VDpx, VDpy, VDpos(1,ii,jj),VDpos(2,ii,jj), shape(montage), shape(Pat)
+end if
           else
             VDpx = nml%ipf_wd * (ii-1) + j-jjstart+1
             VDpy = nml%ipf_ht * (jj-1) + iii
@@ -2259,9 +2280,16 @@ end if
           end if 
         end do
       end do
+! if (iii.eq.iiistart+10) then 
+!       stop
+!     end if
     end do
 
   end do
+
+open(50,file='testmontage.data',status='unknown',form='unformatted')
+write (50) montage
+close(50,status='keep')
 
 ! fill the image with whatever data you have (between 0 and 255)
   if (nml%normalize.eq.'all') then 
@@ -2274,19 +2302,35 @@ end if
     end do
   else ! normalize individual tiles
     deallocate(Pat)
-    allocate(Pat(nml%ipf_wd,nml%ipf_ht))
-    do ii= 1, numpatx
-      do jj= 1, numpaty
-        Pat = montage((ii-1)*nml%ipf_wd+1:ii*nml%ipf_wd,(jj-1)*nml%ipf_ht+1:jj*nml%ipf_ht)
-        ma = maxval(Pat)
-        mi = minval(Pat)
-        do i=(ii-1)*nml%ipf_wd+1,ii*nml%ipf_wd
-          do j=(jj-1)*nml%ipf_ht+1,jj*nml%ipf_ht
-            TIFF_image(i,j) = int(255 * (Pat(i-(ii-1)*nml%ipf_wd,j-(jj-1)*nml%ipf_ht)-mi)/(ma-mi))
+    if (ROIselected.eqv..TRUE.) then 
+      allocate(Pat(nml%ROI(3),nml%ROI(4)))
+      do ii= 1, numpatx
+        do jj= 1, numpaty
+          Pat = montage((ii-1)*nml%ROI(3)+1:ii*nml%ROI(3),(jj-1)*nml%ROI(4)+1:jj*nml%ROI(4))
+          ma = maxval(Pat)
+          mi = minval(Pat)
+          do i=(ii-1)*nml%ROI(3)+1,ii*nml%ROI(3)
+            do j=(jj-1)*nml%ROI(4)+1,jj*nml%ROI(4)
+              TIFF_image(i,j) = int(255 * (Pat(i-(ii-1)*nml%ROI(3),j-(jj-1)*nml%ROI(4))-mi)/(ma-mi))
+            end do 
           end do 
-        end do 
-      end do
-    end do 
+        end do
+      end do 
+    else
+      allocate(Pat(nml%ipf_wd,nml%ipf_ht))
+      do ii= 1, numpatx
+        do jj= 1, numpaty
+          Pat = montage((ii-1)*nml%ipf_wd+1:ii*nml%ipf_wd,(jj-1)*nml%ipf_ht+1:jj*nml%ipf_ht)
+          ma = maxval(Pat)
+          mi = minval(Pat)
+          do i=(ii-1)*nml%ipf_wd+1,ii*nml%ipf_wd
+            do j=(jj-1)*nml%ipf_ht+1,jj*nml%ipf_ht
+              TIFF_image(i,j) = int(255 * (Pat(i-(ii-1)*nml%ipf_wd,j-(jj-1)*nml%ipf_ht)-mi)/(ma-mi))
+            end do 
+          end do 
+        end do
+      end do 
+    end if
     deallocate(Pat)
   end if
 
@@ -2408,24 +2452,11 @@ recordsize = L*4
 dims = (/ imght, imgwd /)
 binx = nml%numsx
 biny = nml%numsy
-
-! make sure that correctsize is a multiple of 16; if not, make it so
-! this is not really relevant for this program, but several routines 
-! rely on this being the case so we impose it here
-if (mod(L,16) .ne. 0) then
-    correctsize = 16*ceiling(float(L)/16.0)
-else
-    correctsize = L
-end if
-patsz = correctsize
-
-ROIselected = .FALSE.
-if (sum(nml%ROI).ne.0) ROIselected = .TRUE.
+patsz = L
 
 timer = Timing_T()
 tstrb = timer%getTimeString()
 dstr = timer%getDateString()
-
 
 if (sum(nml%ROI).ne.0) then
   ROIselected = .TRUE.
@@ -2455,9 +2486,13 @@ end if
 
 ! allocate the output image array
 call mem%alloc(VDmaskd, (/ nml%VDsize, nml%VDsize /), 'VDmaskd')
-call mem%alloc(exppatarray, (/ patsz * nml%ipf_wd /), 'exppatarray')
-call mem%alloc(convolpatarray, (/ binx, biny, nml%ipf_wd /), 'convolpatarray')
 call mem%alloc(mask, (/ nml%VDsize, nml%VDsize /), 'mask', initval=0.0)
+call mem%alloc(exppatarray, (/ patsz * nml%ipf_wd /), 'exppatarray')
+if (ROIselected.eqv..TRUE.) then 
+  call mem%alloc(convolpatarray, (/ binx, biny, nml%ROI(3)/), 'convolpatarray')
+else
+  call mem%alloc(convolpatarray, (/ binx, biny, nml%ipf_wd /), 'convolpatarray')
+end if 
 
 ! make the mask according to the virtual detector type 
 select case(nml%VDtype)
@@ -2559,8 +2594,13 @@ hdferr = HDF2%writeDatasetInteger(dataset, nml%ipf_wd*nml%ipf_ht)
 if (hdferr.ne.0) call HDF2%error_check('HDF_writeDatasetInteger numpatterns', hdferr)
 
 offset3 = (/ 0, 0, 0 /)
-hdims = (/ binx, biny, nml%ipf_wd*nml%ipf_ht/)
-dims3 = (/ binx, biny, nml%ipf_wd /)
+if (ROIselected.eqv..TRUE.) then 
+  hdims = (/ binx, biny, nml%ROI(3)*nml%ROI(4)/)
+  dims3 = (/ binx, biny, nml%ROI(3)/)
+else
+  hdims = (/ binx, biny, nml%ipf_wd*nml%ipf_ht/)
+  dims3 = (/ binx, biny, nml%ipf_wd /)
+end if
 
 write (*,*) ' We are trying to create the ConvolvedPatterns dataset ... '
 dataset = 'ConvolvedPatterns'
@@ -2602,7 +2642,11 @@ call timer%Time_tick()
 
 do iii = iiistart,iiiend
 
-    offset3 = (/ 0, 0, (iii-1)*nml%ipf_wd /)
+    ! if (ROIselected.eqv..TRUE.) then 
+    !   offset3 = (/ 0, 0, (iii-1) * nml%ROI(3)/)
+    ! else
+      offset3 = (/ 0, 0, (iii-1) * nml%ipf_wd /)
+    ! end if
     if (ROIselected.eqv..TRUE.) then
       if ( (itype.eq.4) .or. (itype.eq.6) .or. (itype.eq.7) .or. (itype.eq.8) .or. (itype.eq.11) ) then
         call VT%getExpPatternRow(iii, nml%ipf_wd, patsz, L, dims3, offset3, exppatarray, nml%ROI, &
@@ -2644,7 +2688,7 @@ do iii = iiistart,iiiend
       Pat = sngl(ffdata)
 
 ! and put the convolved pattern in the output array so it can be written to the HDF5 file
-      convolpatarray(1:binx, 1:biny, jj) = Pat(1:binx, 1:biny)
+      convolpatarray(1:binx, 1:biny, jj-jjstart+1) = Pat(1:binx, 1:biny)
       ! convolpatarray(1:binx, biny:1:-1, jj) = Pat(1:binx, 1:biny)
     end do
 !$OMP END DO
@@ -2653,7 +2697,12 @@ do iii = iiistart,iiiend
 
 ! thread 0 writes the convolved patterns to the output HDF5 file 
     if (TID.eq.0) then
-      offset3 = (/ 0, 0, (iii-1) * nml%ipf_wd /)
+      if (ROIselected.eqv..TRUE.) then 
+        offset3 = (/ 0, 0, (iii-iiistart) * nml%ROI(3)/)
+      else
+        offset3 = (/ 0, 0, (iii-1) * nml%ipf_wd /)
+      end if
+      ! write(*,*) offset3
       dataset = 'ConvolvedPatterns'
       hdferr = HDF2%writeHyperslabFloatArray(dataset, convolpatarray, hdims, offset3, dims3, insert)
       if (hdferr.ne.0) call HDF2%error_check('HDF_writeHyperslabFloatArray ConvolvedPatterns', hdferr)
