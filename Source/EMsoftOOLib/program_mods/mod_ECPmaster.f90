@@ -261,14 +261,14 @@ integer(kind=irg), allocatable    :: acc_z(:,:,:,:),accum_z(:,:,:,:) ! reading f
 integer(kind=irg)                 :: io_int_sgl(1), io_int(6) ! integer output variable
 real(kind=dbl)                    :: io_real(5) ! real output variable
 
-integer(kind=irg)                 :: i, j, ik, kkk, isym, pgnum, SamplingType, nix, nixp, niy, niyp, hkl(3) ! variables for point group and Laue group
+integer(kind=irg)                 :: i, j, ik, kkk, isym, pgnum, SamplingType, hkl(3) ! variables for point group and Laue group
 integer(kind=irg),parameter       :: LaueTest(11) = (/ 149, 151, 153, 156, 158, 160, 161, 164, 165, 166, 167 /)  ! space groups with 2 or mirror at 30 degrees
 integer(kind=irg)                 :: npyhex, ijmax, numk, skip ! parameters for calckvectors and calcwavelength subroutine
 
 integer(kind=irg)                 :: ga(3), gb(3) ! shortest reciprocal lattice vector for zone axis
 real(kind=sgl), allocatable       :: thick(:), mLPNH(:,:,:), mLPSH(:,:,:), svals(:), lambdaZ(:), klist(:,:), knlist(:),&
-                               masterSPNH(:,:,:), masterSPSH(:,:,:), auxNH(:,:,:), auxSH(:,:,:)
-real(kind=dbl)          :: intthick, dc(3), dx, dxm, dy, dym, edge, scl, xy(2), Radius, tpi
+                               masterSPNH(:,:,:), masterSPSH(:,:,:)
+real(kind=dbl)          :: intthick, Radius, tpi
 complex(kind=dbl),allocatable   :: Lgh(:,:),Sgh(:,:),Sghtmp(:,:,:)
 complex(kind=dbl),allocatable   :: DynMat(:,:)
 complex(kind=dbl)       :: czero
@@ -802,45 +802,7 @@ call Message%WriteValue(' -> Average number of weak reflections   = ',io_int, 1,
 if (usehex) then
 ! and finally, we convert the hexagonally sampled array to a square Lambert projection which will be used
 ! for all ECP pattern interpolations;  we need to do this for both the Northern and Southern hemispheres
-
-! we begin by allocating auxiliary arrays to hold copies of the hexagonal data; the original arrays will
-! then be overwritten with the newly interpolated data.
-    allocate(auxNH(-emnl%npx:emnl%npx,-npy:npy,1:numset),stat=istat)
-    allocate(auxSH(-emnl%npx:emnl%npx,-npy:npy,1:numset),stat=istat)
-    auxNH = mLPNH
-    auxSH = mLPSH
-
-    edge = 1.D0 / dble(emnl%npx)
-    scl = float(emnl%npx)
-    do i=-emnl%npx,emnl%npx
-      do j=-npy,npy
-! determine the spherical direction for this point
-        L = Lambert_T( xyd = (/ dble(i), dble(j) /) * edge )
-        ierr = L%LambertSquareToSphere(dc)
-! convert direction cosines to hexagonal Lambert projections
-        L = Lambert_T( xyzd = dc )
-        ierr = L%LambertSphereToHex(xy)
-        xy = xy * scl
-! interpolate intensity from the neighboring points
-        if (ierr.eq.0) then
-          nix = floor(xy(1))
-          niy = floor(xy(2))
-          nixp = nix+1
-          niyp = niy+1
-          if (nixp.gt.emnl%npx) nixp = nix
-          if (niyp.gt.emnl%npx) niyp = niy
-          dx = xy(1) - nix
-          dy = xy(2) - niy
-          dxm = 1.D0 - dx
-          dym = 1.D0 - dy
-          mLPNH(i,j,1:numset) = auxNH(nix,niy,1:numset)*dxm*dym + auxNH(nixp,niy,1:numset)*dx*dym + &
-                                auxNH(nix,niyp,1:numset)*dxm*dy + auxNH(nixp,niyp,1:numset)*dx*dy
-          mLPSH(i,j,1:numset) = auxSH(nix,niy,1:numset)*dxm*dym + auxSH(nixp,niy,1:numset)*dx*dym + &
-                                auxSH(nix,niyp,1:numset)*dxm*dy + auxSH(nixp,niyp,1:numset)*dx*dy
-        end if
-      end do
-    end do
-    deallocate(auxNH, auxSH)
+  call LambertHexToSquare(emnl%npx, numsites, mLPNH, mLPSH)
 end if
 
 ! make sure that the outer pixel rim of the mLPSH patterns is identical to

@@ -79,6 +79,8 @@ IMPLICIT NONE
           module procedure InterpolationLambert4DDouble4b4
   end interface
 
+  public :: LambertHexToSquare
+
 ! auxiliary private functions for the hexagonal mappings
   private :: GetSextantSingle, GetSextantDouble, GetPyramidSingle, GetPyramidDouble
 
@@ -693,7 +695,7 @@ IMPLICIT NONE
 
   real(kind=sgl)                          :: q, qq, XX, YY, xxx, yyy, sgnX, XYZ2(3), xy(2)
   integer(kind=irg)                       :: ks
-  real(kind=sgl),parameter                :: eps = 1.0E-7, eps2 = 1.0E-4
+  real(kind=sgl),parameter                :: eps = 1.0E-7
 
 ierr = 0
 ! check to make sure that the input point lies on the unit sphere
@@ -701,7 +703,7 @@ if (abs(1.0-sum(self%xyz**2)).gt.eps) then
   res = (/ 0.0, 0.0 /)
   ierr = 1
 else
- if (abs(self%xyz(3)).eq.1.0) then
+ if (maxval(abs(self%xyz(1:2))).eq.0.0) then
   res = (/ 0.0, 0.0 /)
  else
 ! flip x and y components, and take the | | of the third component.
@@ -709,8 +711,8 @@ else
 
 ! first do the Lambert projection
   q = sqrt(2.0/(1.0+XYZ2(3)))
-  XX = q * XYZ2(1)+eps2
-  YY = q * XYZ2(2)+eps2
+  XX = q * XYZ2(1)
+  YY = q * XYZ2(2)
 
 ! determine in which sextant this point lies
   ks = GetSextantSingle( (/ XX, YY /) )
@@ -771,7 +773,7 @@ IMPLICIT NONE
 
   real(kind=dbl)                          :: q, qq, XX, YY, xxx, yyy, sgnX, XYZ2(3), xy(2)
   integer(kind=irg)                       :: ks
-  real(kind=dbl),parameter                :: eps = 1.0E-12, eps2 = 1.0E-4
+  real(kind=dbl),parameter                :: eps = 1.0E-12
 
 ierr = 0
 ! check to make sure that the input point lies on the unit sphere
@@ -779,7 +781,7 @@ if (dabs(1.0-sum(self%xyzd**2)).gt.eps) then
   res = (/ 0.D0, 0.D0 /)
   ierr = 1
 else
- if (dabs(self%xyzd(3)).eq.1.D0) then
+ if (maxval(dabs(self%xyzd(1:2))).eq.0.D0) then
   res = (/ 0.D0, 0.D0 /)
  else
 ! flip x and y components, and take the | | of the third component.
@@ -787,8 +789,8 @@ else
 
 ! first do the Lambert projection
   q = dsqrt(2.D0/(1.D0+XYZ2(3)))
-  XX = q * XYZ2(1)+eps2
-  YY = q * XYZ2(2)+eps2
+  XX = q * XYZ2(1)
+  YY = q * XYZ2(2)
 
 ! determine in which sextant this point lies
   ks = GetSextantDouble( (/ XX, YY /) )
@@ -2321,6 +2323,91 @@ res(1:4,1:4) = m(1:4,1:4,nix,niy)*dxm*dym + m(1:4,1:4,nixp,niy)*dx*dym + &
                m(1:4,1:4,nix,niyp)*dxm*dy + m(1:4,1:4,nixp,niyp)*dx*dy
 
 end function InterpolationLambert4DDouble4b4
+
+!--------------------------------------------------------------------------
+recursive subroutine LambertHexToSquare(npx, n, mNH, mSH)
+!DEC$ ATTRIBUTES DLLEXPORT :: LambertHexToSquare
+  !! version: 1.0
+  !! date: 12/28/26
+  !!
+  !! convert master pattern arrays from the hexagonal to the square Lambert grid (in place)
+  !!
+  !! The hexagonal grid is stored in oblique coordinates with the axes at 120 degrees, so that the
+  !! cell diagonal (1,1) has unit length and splits each cell into two equilateral triangles. We use
+  !! linear interpolation on those triangles; unlike bilinear interpolation on the oblique cell, this
+  !! is invariant under the symmetry operations of the hexagonal grid. The edges of the hexagon
+  !! coincide with triangle edges, so that grid points outside the hexagon do not contribute.
+
+IMPLICIT NONE
+
+integer(kind=irg),INTENT(IN)            :: npx
+ !! number of pixels along master pattern semi-edge
+integer(kind=irg),INTENT(IN)            :: n
+ !! number of patterns in each array
+real(kind=sgl),INTENT(INOUT)            :: mNH(-npx:npx, -npx:npx, n)
+ !! Northern hemisphere patterns
+real(kind=sgl),INTENT(INOUT),OPTIONAL   :: mSH(-npx:npx, -npx:npx, n)
+ !! Southern hemisphere patterns
+
+type(Lambert_T)                         :: L
+real(kind=sgl),allocatable              :: auxNH(:,:,:), auxSH(:,:,:)
+real(kind=dbl)                          :: dc(3), xy(2), dx, dy, w(3)
+integer(kind=irg)                       :: i, j, ix, iy, kx, ky, ierr
+
+allocate( auxNH(-npx:npx, -npx:npx, n) )
+auxNH = mNH
+if (present(mSH)) then
+  allocate( auxSH(-npx:npx, -npx:npx, n) )
+  auxSH = mSH
+end if
+
+! array elements outside the hexagon may still hold values from an earlier square grid (previous energy);
+! the equator belongs to both hemispheres but is only stored in the Northern one
+do j=-npx,npx
+  do i=-npx,npx
+    if (abs(i-j).gt.npx) auxNH(i,j,1:n) = 0.0
+    if (present(mSH)) then
+      if (maxval(abs( (/ i, j, i-j /) )).ge.npx) auxSH(i,j,1:n) = auxNH(i,j,1:n)
+    end if
+  end do
+end do
+
+do j=-npx,npx
+  do i=-npx,npx
+! determine the spherical direction for this point
+    L = Lambert_T( xyd = (/ dble(i), dble(j) /) / dble(npx) )
+    ierr = L%LambertSquareToSphere(dc)
+! convert direction cosines to hexagonal Lambert projections
+    L = Lambert_T( xyzd = dc )
+    ierr = L%LambertSphereToHex(xy)
+    if (ierr.eq.0) then
+      xy = xy * dble(npx)
+! lower left corner of the grid cell (limited to the array bounds to allow for rounding errors)
+      ix = max( -npx, min( npx-1, floor(xy(1)) ) )
+      iy = max( -npx, min( npx-1, floor(xy(2)) ) )
+      dx = xy(1) - ix
+      dy = xy(2) - iy
+! the triangle has corners (0,0), (kx,ky), and (1,1) with respect to (ix,iy)
+      if (dx.ge.dy) then
+        kx = 1
+        ky = 0
+      else
+        kx = 0
+        ky = 1
+      end if
+      w = (/ 1.D0 - max(dx,dy), abs(dx-dy), min(dx,dy) /)
+      mNH(i,j,1:n) = w(1)*auxNH(ix,iy,1:n) + w(2)*auxNH(ix+kx,iy+ky,1:n) + w(3)*auxNH(ix+1,iy+1,1:n)
+      if (present(mSH)) then
+        mSH(i,j,1:n) = w(1)*auxSH(ix,iy,1:n) + w(2)*auxSH(ix+kx,iy+ky,1:n) + w(3)*auxSH(ix+1,iy+1,1:n)
+      end if
+    end if
+  end do
+end do
+
+deallocate(auxNH)
+if (allocated(auxSH)) deallocate(auxSH)
+
+end subroutine LambertHexToSquare
 
 !--------------------------------------------------------------------------
 recursive subroutine Apply3DPGSymmetry_(self,cell,SG,ipx,ipy,ipz,npx,iequiv,nequiv,usehex,stereographic,cubictype)

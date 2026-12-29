@@ -1701,6 +1701,7 @@ module mod_kvectors
  real(kind=dbl),INTENT(IN)       :: xy(2)
  logical                         :: res
  real(kind=dbl)                  :: ax, ay
+ real(kind=dbl),parameter        :: eps = 1.0D-8  ! keeps grid points on the hexagon edge in case of rounding errors
  
  ! assume it is a good point
  res = .TRUE.
@@ -1710,10 +1711,10 @@ module mod_kvectors
  ax = abs(xy(1)-0.5D0*xy(2))
 ay = abs(xy(2)*LP_srt)
  
-if ((ax.gt.1.D0).or.(ay.gt.LP_srt)) res = .FALSE.
+if ((ax.gt.1.D0+eps).or.(ay.gt.LP_srt+eps)) res = .FALSE.
  ! then check for the inclined edge
  if (res) then
-  if (ax+ay*LP_isrt .gt. 1.D0) res = .FALSE.
+  if (ax+ay*LP_isrt .gt. 1.D0+eps) res = .FALSE.
  end if
  
  end function InsideHexGrid

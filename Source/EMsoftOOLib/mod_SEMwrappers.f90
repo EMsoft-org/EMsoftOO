@@ -924,11 +924,11 @@ integer(kind=irg)       :: isym,i,j,ik,npy,ipx,ipy,ipz,debug,iE,izz, izzmax, ieq
                            numk, numsites, & 
                            ir,nat(maxpasym),kk(3), skip, ijmax, one, NUMTHREADS, TID, SamplingType, cancelerr, &
                            numset,n,ix,iy,iz, nns, nnw, nref, Estart, ipg, isave, npx, nthreads,  &
-                           istat,gzero,ic,ip,ikk, totstrong, totweak, jh, ierr, nix, niy, nixp, niyp, nxten     ! counters
-real(kind=dbl)          :: tpi,Znsq, kkl, DBWF, kin, delta, h, lambda, omtl, srt, dc(3), xy(2), edge, scl, tmp, &
-                           dx, dxm, dy, dym, dmin !
+                           istat,gzero,ic,ip,ikk, totstrong, totweak, jh, ierr, nxten     ! counters
+real(kind=dbl)          :: tpi,Znsq, kkl, DBWF, kin, delta, h, lambda, omtl, srt, tmp, &
+                           dmin !
 real(kind=sgl)          :: io_real(5), selE, kn, FN(3), kkk(3), tstart, tstop, bp(4), nabsl
-real(kind=sgl),allocatable      :: EkeVs(:), svals(:), auxNH(:,:,:,:), auxSH(:,:,:,:)  ! results
+real(kind=sgl),allocatable      :: EkeVs(:), svals(:)  ! results
 complex(kind=dbl)               :: czero
 complex(kind=dbl),allocatable   :: Lgh(:,:), Sgh(:,:,:)
 logical                 :: usehex, switchmirror, verbose
@@ -1349,46 +1349,7 @@ if (uniform.eqv..FALSE.) then
    if (usehex) then
 ! and finally, we convert the hexagonally sampled array to a square Lambert projection which will be used 
 ! for all EBSD pattern interpolations;  we need to do this for both the Northern and Southern hemispheres
-
-! we begin by allocating auxiliary arrays to hold copies of the hexagonal data; the original arrays will
-! then be overwritten with the newly interpolated data.
-    call mem%alloc(auxNH, (/npx,npy,1,numsites/), 'auxNH', startdims=(/-npx,-npy,1,1/))
-    call mem%alloc(auxSH, (/npx,npy,1,numsites/), 'auxSH', startdims=(/-npx,-npy,1,1/))
-    auxNH = mLPNH
-    auxSH = mLPSH
-
-    edge = 1.D0 / dble(npx)
-    scl = float(npx)
-    do i=-npx,npx
-      do j=-npy,npy
-! determine the spherical direction for this point
-        L = Lambert_T( xyd = (/ dble(i), dble(j) /) * edge )
-        ierr = L%LambertSquareToSphere(dc)
-! convert direction cosines to hexagonal Lambert projections
-        L = Lambert_T( xyzd = dc )
-        ierr = L%LambertSphereToHex(xy)
-        xy = xy * scl
-! interpolate intensity from the neighboring points
-        if (ierr.eq.0) then
-          nix = floor(xy(1))
-          niy = floor(xy(2))
-          nixp = nix+1
-          niyp = niy+1
-          if (nixp.gt.npx) nixp = nix
-          if (niyp.gt.npx) niyp = niy
-          dx = xy(1) - nix
-          dy = xy(2) - niy
-          dxm = 1.D0 - dx
-          dym = 1.D0 - dy
-          mLPNH(i,j,1,1:numsites) = auxNH(nix,niy,1,1:numsites)*dxm*dym + auxNH(nixp,niy,1,1:numsites)*dx*dym + &
-                               auxNH(nix,niyp,1,1:numsites)*dxm*dy + auxNH(nixp,niyp,1,1:numsites)*dx*dy
-          mLPSH(i,j,1,1:numsites) = auxSH(nix,niy,1,1:numsites)*dxm*dym + auxSH(nixp,niy,1,1:numsites)*dx*dym + &
-                               auxSH(nix,niyp,1,1:numsites)*dxm*dy + auxSH(nixp,niyp,1,1:numsites)*dx*dy
-        end if
-      end do
-    end do
-    call mem%dealloc(auxNH, 'auxNH')
-    call mem%dealloc(auxSH, 'auxSH')
+     call LambertHexToSquare(npx, numsites, mLPNH(:,:,iE,:), mLPSH(:,:,iE,:))
    end if
 
 ! make sure that the outer pixel rim of the mLPSH patterns is identical to
