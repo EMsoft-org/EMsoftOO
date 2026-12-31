@@ -445,7 +445,7 @@ type(Vendor_T)                                    :: VT
 type(timing_T)                                    :: timer
 type(memory_T)                                    :: mem, memth 
 
-integer(kind=irg)                                 :: itype, istat, L, recordsize, patsz, iiistart, iiiend, jjend, ierr, &
+integer(kind=irg)                                 :: itype, istat, L, recordsize, patsz, iiistart, iiiend, jjstart, jjend, ierr, &
                                                      SW, i, iii, ii, j, jj, jrow, kk, TID 
 integer(kind=irg)                                 :: tickstart, tstop, io_int(2)
 integer(HSIZE_T)                                  :: dims3(3), offset3(3)
@@ -491,11 +491,13 @@ if (sum(nml%ROI).ne.0) then
   ROIselected = .TRUE.
   iiistart = nml%ROI(2)
   iiiend = nml%ROI(2)+nml%ROI(4)-1
+  jjstart = nml%ROI(1)
   jjend = nml%ROI(3)
 else
   ROIselected = .FALSE.
   iiistart = 1
   iiiend = nml%ipf_ht
+  jjstart = 1
   jjend = nml%ipf_wd
 end if
 
@@ -585,8 +587,10 @@ memth = memory_T( nt = nml%nthreads, silent = .TRUE. )
 
 
 ! Loop over all the rows and make sure that we always have 2*SW+1 rows in the exptblock array; so,
-! we read the first 2*SW+1 rows and then start the row loop.  To keep things simple, we read complete rows 
-! and apply the ROI afterwards if it is defined [remains to be implemented, 3/18/2021].
+! we read the first 2*SW+1 rows and then start the row loop.  To keep things simple, we read complete rows,
+! starting from the first one, and only keep the averaged patterns inside the ROI if it is defined.  In this 
+! way the patterns near the edges of the ROI are averaged with their neighbors outside the ROI, and the result 
+! is identical to that for the same patterns in a run without ROI.
 dims3 = (/ binx, biny, nml%ipf_wd /)
 do jrow = 1, 2*SW+1+1  ! the second +1 is to have enough rows for the sigEst routine
   offset3 = (/ 0, 0, (jrow-1)*nml%ipf_wd /)
@@ -610,7 +614,7 @@ end do
 ! The following is a complicated main loop!  
 !==================================================
 call mem%alloc(wtfactors, (/2*SW+1,2*SW+1,nml%ipf_wd/), 'wtfactors')
-do jrow=1,nml%ipf_ht ! loop over all the experimental rows.  
+do jrow=1,iiiend ! loop over all the experimental rows up to the last one of the ROI
   if ( (jrow.gt.SW+1) .and. (jrow.le.(nml%ipf_ht-SW)) ) then  ! we need to shift arrays and read the following row of patterns 
     exptblock = cshift(exptblock, wdll * psll)         ! experimental patterns 
     sigEst = cshift(sigEst, wdll)                       ! corresponding estimated sigma^2 values
@@ -632,6 +636,9 @@ do jrow=1,nml%ipf_ht ! loop over all the experimental rows.
       if (verbose.eqv..TRUE.) write (*,*) ' computed sigma^2 for row ', jrow+SW
     end if 
   end if 
+
+! rows before the ROI are only needed to fill the exptblock and sigEst arrays
+  if (jrow.lt.iiistart) CYCLE
 
 ! get the weightfactor array (this includes the normalized distance computation)
   if (jrow.le.SW+1) then ! we are in the bottom block of SW+1 patterns
@@ -673,7 +680,7 @@ do jrow=1,nml%ipf_ht ! loop over all the experimental rows.
   ffdata = 0.D0
 
 !$OMP DO SCHEDULE(DYNAMIC)
-  do jj=1,nml%ipf_wd
+  do jj=jjstart,jjstart+jjend-1
 ! convert imageexpt to 2D EBSD Pattern array
       do kk=1,biny
         Pat(1:binx,kk) = exppatarray((jj-1)*psll+(kk-1)*binx+1_ill:(jj-1)*psll+kk*binx)
@@ -681,7 +688,7 @@ do jrow=1,nml%ipf_ht ! loop over all the experimental rows.
 
       if (present(exptIQ)) then
 ! compute the pattern Image Quality
-        exptIQ((jrow-iiistart)*jjend + jj) = sngl(computeEBSDIQ(binx, biny, Pat, ksqarray, Jres, planf))
+        exptIQ((jrow-iiistart)*jjend + jj-jjstart+1) = sngl(computeEBSDIQ(binx, biny, Pat, ksqarray, Jres, planf))
       end if
 
 ! Hi-Pass filter
@@ -726,11 +733,11 @@ do jrow=1,nml%ipf_ht ! loop over all the experimental rows.
 ! and we either write the resulting patterns to the temp file or we keep them in RAM 
       if (inRAM.eqv..TRUE.) then
         do jj=1,jjend
-          epatterns(1:patsz,(jrow-iiistart)*jjend + jj) = exppatarray((jj-1)*psll+1:jj*psll)
+          epatterns(1:patsz,(jrow-iiistart)*jjend + jj) = exppatarray((jjstart+jj-2)*psll+1:(jjstart+jj-1)*psll)
         end do
       else
         do jj=1,jjend
-          write(itmpexpt,rec=(jrow-iiistart)*jjend + jj) exppatarray((jj-1)*psll+1:jj*psll)
+          write(itmpexpt,rec=(jrow-iiistart)*jjend + jj) exppatarray((jjstart+jj-2)*psll+1:(jjstart+jj-1)*psll)
         end do
       end if
 
