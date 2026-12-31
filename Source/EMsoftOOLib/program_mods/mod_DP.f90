@@ -184,6 +184,7 @@ contains
 
 !--------------------------------------------------------------------------
 type(DP_T) function DP_constructor( nmlfile ) result(DP)
+!DEC$ ATTRIBUTES DLLEXPORT :: DP_constructor
 !! author: MDG 
 !! version: 1.0 
 !! date: 10/21/26
